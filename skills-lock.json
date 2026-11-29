@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "bug-hunter": {
+      "source": "sickn33/agentic-awesome-skills",
+      "commit": "ee8ccaad5d3e1ffc7b31dd236e54e0aadf0bba3b",
+      "sourceType": "github",
+      "skillPath": "skills/bug-hunter/SKILL.md",
+      "computedHash": "5adcf939d73371321793ba56994e07878f9ed7cf7cdf0953273191bc41e5ece2"
+    }
+  }
+}
