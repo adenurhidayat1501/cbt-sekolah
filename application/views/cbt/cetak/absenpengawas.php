@@ -25,7 +25,8 @@ $satuanLabel = (isset($setting->satuan_pendidikan) && $setting->satuan_pendidika
 $kepsekNama = !empty($setting->kepsek) ? $setting->kepsek : '........................................';
 $kepsekNip = !empty($setting->nip) ? $setting->nip : '-';
 $showNip = ($setting_rapor == null || !isset($setting_rapor->nip_kepsek) || $setting_rapor->nip_kepsek == '1') ? $kepsekNip : '-';
-$kotaSekolah = !empty($setting->kota) ? $setting->kota : '....................';
+$kecamatanTtd = !empty($setting->kecamatan) ? $setting->kecamatan : 'Cipatujah';
+$hasTtdImg = !empty($setting->tanda_tangan);
 $namaJenisUjian = $jenis_ujian ? strtoupper(($jenis_ujian->nama_jenis ?? '') . (!empty($jenis_ujian->kode_jenis) ? ' (' . $jenis_ujian->kode_jenis . ')' : '')) : '';
 ?>
 <div class="content-wrapper bg-white pt-4">
@@ -86,10 +87,24 @@ $namaJenisUjian = $jenis_ujian ? strtoupper(($jenis_ujian->nama_jenis ?? '') . (
                                 <?= form_dropdown('filter', $filter, $filter_selected, 'id="filter" class="form-control"') ?>
                             </div>
                         </div>
-                        <div class="col-md-3 col-12">
+                        <div class="col-md-2 col-6">
+                            <div class="form-group">
+                                <label for="tempat-ttd">Tempat TTD (Kecamatan)</label>
+                                <input type="text" id="tempat-ttd" class="form-control" value="<?= htmlspecialchars($kecamatanTtd, ENT_QUOTES, 'UTF-8') ?>" placeholder="Cipatujah">
+                            </div>
+                        </div>
+                        <div class="col-md-2 col-6">
                             <div class="form-group">
                                 <label for="tgl-ttd">Tanggal TTD Kepala</label>
                                 <input type="text" id="tgl-ttd" class="form-control" value="<?= htmlspecialchars($defaultTglCetak, ENT_QUOTES, 'UTF-8') ?>" placeholder="Misal: 30 November 2026">
+                            </div>
+                        </div>
+                        <div class="col-md-3 col-12 d-flex align-items-center mb-3">
+                            <div class="custom-control custom-switch mt-2">
+                                <input type="checkbox" class="custom-control-input" id="toggle-ttd-img" <?= $hasTtdImg ? 'checked' : 'disabled' ?>>
+                                <label class="custom-control-label" for="toggle-ttd-img">
+                                    Gambar TTD Kepala <?= $hasTtdImg ? '' : '<small class="text-muted">(belum diunggah)</small>' ?>
+                                </label>
                             </div>
                         </div>
                         <?php $dnone = $filter_selected == '0' ? 'd-none' : ''; ?>
@@ -243,12 +258,12 @@ $namaJenisUjian = $jenis_ujian ? strtoupper(($jenis_ujian->nama_jenis ?? '') . (
                                                     <div>- Kolom <b>Ket.</b> dapat diisi H (Hadir) / I (Izin) / G (Diganti).</div>
                                                 </td>
                                                 <td style="width: 42%; text-align: left; vertical-align: top; padding-left: 15px;">
-                                                    <div><?= htmlspecialchars($kotaSekolah, ENT_QUOTES, 'UTF-8') ?>, <span class="ttd-tgl-val"><?= htmlspecialchars($defaultTglCetak, ENT_QUOTES, 'UTF-8') ?></span></div>
+                                                    <div><span class="ttd-tempat-val"><?= htmlspecialchars($kecamatanTtd, ENT_QUOTES, 'UTF-8') ?></span>, <span class="ttd-tgl-val"><?= htmlspecialchars($defaultTglCetak, ENT_QUOTES, 'UTF-8') ?></span></div>
                                                     <div>Mengetahui,</div>
                                                     <div>Kepala <?= $satuanLabel ?></div>
                                                     <div style="height: 62px; display: flex; align-items: center;">
-                                                        <?php if (!empty($setting->tanda_tangan)): ?>
-                                                            <img src="<?= base_url() . $setting->tanda_tangan ?>" alt="TTD Kepala" style="max-height: 60px; max-width: 150px; object-fit: contain;">
+                                                        <?php if ($hasTtdImg): ?>
+                                                            <img class="ttd-img-kepala" src="<?= base_url() . $setting->tanda_tangan ?>" alt="TTD Kepala" style="max-height: 60px; max-width: 150px; object-fit: contain; display: inline-block;">
                                                         <?php endif; ?>
                                                     </div>
                                                     <div><b><u><?= htmlspecialchars($kepsekNama, ENT_QUOTES, 'UTF-8') ?></u></b></div>
@@ -315,7 +330,25 @@ $namaJenisUjian = $jenis_ujian ? strtoupper(($jenis_ujian->nama_jenis ?? '') . (
     }
 
     function exportWord() {
+        var showImg = $('#toggle-ttd-img').is(':checked');
+        var $imgs = $('.ttd-img-kepala');
+        var placeholders = [];
+        if (!showImg && $imgs.length > 0) {
+            $imgs.each(function (idx, el) {
+                var $ph = $('<span class="ttd-img-ph"></span>');
+                $(el).before($ph).detach();
+                placeholders.push({el: el, ph: $ph});
+            });
+        }
+
         var contentDocument = $('#print-preview').convertToHtmlFile(docTitle, '');
+
+        if (placeholders.length > 0) {
+            for (var i = 0; i < placeholders.length; i++) {
+                placeholders[i].ph.replaceWith(placeholders[i].el);
+            }
+        }
+
         var content = '<!DOCTYPE html>' + contentDocument.documentElement.outerHTML;
         var converted = htmlDocx.asBlob(content, {
             size: 'A4',
@@ -340,8 +373,17 @@ $namaJenisUjian = $jenis_ujian ? strtoupper(($jenis_ujian->nama_jenis ?? '') . (
             formatDate: 'Y-m-d'
         });
 
+        $('#tempat-ttd').on('input keyup change', function () {
+            $('.ttd-tempat-val').text($(this).val());
+        });
+
         $('#tgl-ttd').on('input keyup change', function () {
             $('.ttd-tgl-val').text($(this).val());
+        });
+
+        $('#toggle-ttd-img').on('change', function () {
+            var show = $(this).is(':checked');
+            $('.ttd-img-kepala').css('display', show ? 'inline-block' : 'none');
         });
 
         $('#filter').on('change', function () {
