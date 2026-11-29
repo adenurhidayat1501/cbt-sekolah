@@ -618,4 +618,180 @@ class Cbtcetak extends CI_Controller {
             $this->load->view('members/guru/templates/footer');
         }
     }
+
+    public function qrSiswa() {
+        if (!$this->ion_auth->is_admin()) {
+            show_error('Hanya Administrator yang diberi hak untuk mencetak QR Code Login Siswa.', 403, 'Akses Terlarang');
+        }
+        $this->load->model('Dashboard_model', 'dashboard');
+        $this->load->model('Cbt_model', 'cbt');
+        $this->load->model('Dropdown_model', 'dropdown');
+
+        $user = $this->ion_auth->user()->row();
+        $tp = $this->dashboard->getTahunActive();
+        $smt = $this->dashboard->getSemesterActive();
+
+        $data = [
+            'user' => $user,
+            'judul' => 'Cetak QR Code Siswa',
+            'subjudul' => 'Cetak QR Code Login Siswa (Ukuran Besar)',
+            'profile' => $this->dashboard->getProfileAdmin($user->id),
+            'setting' => $this->dashboard->getSetting(),
+            'tp' => $this->dashboard->getTahun(),
+            'tp_active' => $tp,
+            'smt' => $this->dashboard->getSemester(),
+            'smt_active' => $smt,
+            'kartu' => $this->cbt->getSettingKartu(),
+            'kelas' => $this->dropdown->getAllKelas($tp->id_tp, $smt->id_smt),
+            'ruang' => $this->dropdown->getAllRuang(),
+            'sesi' => $this->dropdown->getAllSesi(),
+        ];
+
+        $this->load->view('_templates/dashboard/_header', $data);
+        $this->load->view('cbt/cetak/qrsiswa');
+        $this->load->view('_templates/dashboard/_footer');
+    }
+
+    public function getQrSiswa() {
+        if (!$this->ion_auth->is_admin()) {
+            $this->output->set_status_header(403);
+            $this->output_json(['status' => false, 'siswa' => [], 'message' => 'Hanya Administrator yang diizinkan mengakses data QR siswa.']);
+            return;
+        }
+        $this->load->model('Dashboard_model', 'dashboard');
+        $this->load->model('Cbt_model', 'cbt');
+
+        $tp = $this->dashboard->getTahunActive();
+        $smt = $this->dashboard->getSemesterActive();
+
+        $mode = $this->input->get('mode', true) ?: 'kelas';
+        $kelas = $this->input->get('kelas', true);
+        $ruang = $this->input->get('ruang', true);
+        $sesi = $this->input->get('sesi', true);
+
+        if ($mode === 'ruang') {
+            $s = ($sesi === null || $sesi === '' || $sesi === 'all' || $sesi === 'null') ? null : $sesi;
+            $r = ($ruang === null || $ruang === '' || $ruang === 'all' || $ruang === 'null') ? 'all' : $ruang;
+            $siswas = $this->cbt->getSiswaByRuang($tp->id_tp, $smt->id_smt, $r, $s);
+        } else {
+            $k = ($kelas === null || $kelas === '' || $kelas === 'all') ? 'all' : $kelas;
+            $siswas = $this->cbt->getQrSiswaByKelas($tp->id_tp, $smt->id_smt, $k);
+        }
+
+        $this->output_json([
+            'status' => true,
+            'siswa' => $siswas,
+            'mode' => $mode
+        ]);
+    }
+
+    public function absenPengawas() {
+        $this->load->model('Dashboard_model', 'dashboard');
+        $this->load->model('Cbt_model', 'cbt');
+        $this->load->model('Dropdown_model', 'dropdown');
+        $this->load->model('Rapor_model', 'rapor');
+
+        $user = $this->ion_auth->user()->row();
+        $setting = $this->dashboard->getSetting();
+        $tp = $this->dashboard->getTahunActive();
+        $smt = $this->dashboard->getSemesterActive();
+
+        $id_jenis = $this->cbt->getDistinctJenisJadwal($tp->id_tp, $smt->id_smt);
+        $ids = [];
+        if (is_array($id_jenis) && count($id_jenis) > 0) {
+            foreach ($id_jenis as $j) {
+                $ids[] = $j->id_jenis;
+            }
+        }
+        $jenis_list = count($ids) > 0
+            ? $this->cbt->getAllJenisUjianByArrJenis($ids)
+            : ['' => 'Belum ada jadwal ujian'];
+
+        $jenis_selected = $this->input->get('jenis', true);
+        if (($jenis_selected === null || $jenis_selected === '') && count($ids) > 0) {
+            $jenis_selected = $ids[0];
+        }
+        $jenis_ujian = !empty($jenis_selected) ? $this->cbt->getJenisById($jenis_selected) : null;
+
+        $filter_selected = $this->input->get('filter', true);
+        if ($filter_selected === null || $filter_selected === '') $filter_selected = '0';
+        $dari_selected = $filter_selected === '1' ? $this->input->get('dari', true) : null;
+        $sampai_selected = $filter_selected === '1' ? $this->input->get('sampai', true) : null;
+
+        $ruang_selected = $this->input->get('ruang', true);
+        if ($ruang_selected === null || $ruang_selected === '') $ruang_selected = 'all';
+
+        $group_selected = $this->input->get('group', true);
+        if (!in_array($group_selected, ['tanggal', 'all', 'ruang'], true)) {
+            $group_selected = 'tanggal';
+        }
+
+        $rows = [];
+        if (!empty($jenis_selected)) {
+            $rows = $this->cbt->getAbsenPengawasData($tp->id_tp, $smt->id_smt, $jenis_selected, $dari_selected, $sampai_selected, $ruang_selected);
+        }
+
+        $absen_groups = [];
+        if (!empty($rows)) {
+            if ($group_selected === 'ruang') {
+                foreach ($rows as $row) {
+                    $key = $row->ruang ?: 'Tanpa Ruang';
+                    $absen_groups[$key][] = $row;
+                }
+            } elseif ($group_selected === 'all') {
+                $absen_groups['Semua Jadwal & Ruang'] = $rows;
+            } else {
+                foreach ($rows as $row) {
+                    $key = $row->tanggal ?: '-';
+                    $absen_groups[$key][] = $row;
+                }
+            }
+        }
+
+        $ruang_opts = ['all' => 'Semua Ruang'];
+        $all_ruangs = $this->dropdown->getAllRuang();
+        if (is_array($all_ruangs)) {
+            foreach ($all_ruangs as $rk => $rv) {
+                $ruang_opts[$rk] = $rv;
+            }
+        }
+
+        $data = [
+            'user' => $user,
+            'judul' => 'Cetak Absen Pengawas',
+            'subjudul' => 'Daftar Hadir Pengawas Ujian',
+            'setting' => $setting,
+            'kop' => $this->cbt->getSettingKopAbsensi(),
+            'setting_rapor' => $this->rapor->getRaporSetting($tp->id_tp, $smt->id_smt),
+            'profile' => $this->dashboard->getProfileAdmin($user->id),
+            'tp' => $this->dashboard->getTahun(),
+            'tp_active' => $tp,
+            'smt' => $this->dashboard->getSemester(),
+            'smt_active' => $smt,
+            'jenis' => $jenis_list,
+            'jenis_selected' => $jenis_selected,
+            'jenis_ujian' => $jenis_ujian,
+            'filter' => ['0' => 'Semua Tanggal', '1' => 'Rentang Tanggal'],
+            'filter_selected' => $filter_selected,
+            'dari_selected' => $dari_selected,
+            'sampai_selected' => $sampai_selected,
+            'ruang_opts' => $ruang_opts,
+            'ruang_selected' => $ruang_selected,
+            'group_opts' => ['tanggal' => 'Pisah Per Tanggal', 'all' => 'Gabungkan Semua', 'ruang' => 'Pisah Per Ruang'],
+            'group_selected' => $group_selected,
+            'absen_groups' => $absen_groups,
+        ];
+
+        if ($this->ion_auth->is_admin()) {
+            $this->load->view('_templates/dashboard/_header', $data);
+            $this->load->view('cbt/cetak/absenpengawas');
+            $this->load->view('_templates/dashboard/_footer');
+        } else {
+            $data['guru'] = $this->dashboard->getDataGuruByUserId($user->id, $tp->id_tp, $smt->id_smt);
+
+            $this->load->view('members/guru/templates/header', $data);
+            $this->load->view('cbt/cetak/absenpengawas');
+            $this->load->view('members/guru/templates/footer');
+        }
+    }
 }

@@ -800,9 +800,15 @@ class Cbt_model extends CI_Model {
         }
         $this->db->join('buku_induk i', 'i.id_siswa=b.id_siswa AND i.status=1');
 
-		$this->db->where('a.ruang_id', $id_ruang);
-		$this->db->where('a.sesi_id', $sesi);
-		$this->db->order_by('b.nama');
+        if ($id_ruang != null && $id_ruang !== '' && $id_ruang !== 'all') {
+            $this->db->where('a.ruang_id', $id_ruang);
+        }
+        if ($sesi != null && $sesi !== '' && $sesi !== 'all') {
+            $this->db->where('a.sesi_id', $sesi);
+        }
+        $this->db->order_by('d.kode_ruang', 'ASC');
+        $this->db->order_by('e.kode_sesi', 'ASC');
+        $this->db->order_by('b.nama', 'ASC');
 
 		return $this->db->get()->result();
 	}
@@ -2416,6 +2422,153 @@ class Cbt_model extends CI_Model {
             }
         }
         return $ret;
+    }
+
+    /**
+     * Ambil daftar siswa aktif beserta kredensial & info kelas/ruang/sesi untuk cetak QR per kelas
+     */
+    public function getQrSiswaByKelas($id_tp, $id_smt, $kelas = 'all') {
+        $id_tp = (int) $id_tp;
+        $id_smt = (int) $id_smt;
+
+        $this->db->select('a.ruang_id, a.sesi_id, b.id_siswa, b.nama, b.nis, b.nisn, b.username, b.password, b.foto,' .
+            ' f.id_kelas, f.nama_kelas, f.kode_kelas,' .
+            ' d.nama_ruang, d.kode_ruang,' .
+            ' e.kode_sesi, e.nama_sesi,' .
+            ' g.nomor_peserta');
+        $this->db->from('kelas_siswa c');
+        $this->db->join('master_siswa b', 'b.id_siswa=c.id_siswa');
+        $this->db->join('buku_induk i', 'i.id_siswa=b.id_siswa AND i.status=1');
+        $this->db->join('master_kelas f', 'f.id_kelas=c.id_kelas');
+        $this->db->join('cbt_sesi_siswa a', 'a.siswa_id=b.id_siswa', 'left');
+        $this->db->join('cbt_ruang d', 'd.id_ruang=a.ruang_id', 'left');
+        $this->db->join('cbt_sesi e', 'e.id_sesi=a.sesi_id', 'left');
+        $this->db->join('cbt_nomor_peserta g', 'g.id_siswa=b.id_siswa AND g.id_tp=' . $id_tp, 'left');
+
+        $this->db->where('c.id_tp', $id_tp);
+        $this->db->where('c.id_smt', $id_smt);
+        if ($kelas !== null && $kelas !== '' && $kelas !== 'all') {
+            if (is_array($kelas)) {
+                $this->db->where_in('c.id_kelas', $kelas);
+            } else {
+                $this->db->where('c.id_kelas', $kelas);
+            }
+        }
+        $this->db->order_by('f.level_id', 'ASC');
+        $this->db->order_by('f.nama_kelas', 'ASC');
+        $this->db->order_by('b.nama', 'ASC');
+        return $this->db->get()->result();
+    }
+
+    /**
+     * Ambil daftar absensi pengawas ujian sesuai jadwal, ruang, sesi, dan guru pengawas
+     */
+    public function getAbsenPengawasData($id_tp, $id_smt, $id_jenis = null, $dari = null, $sampai = null, $id_ruang = null) {
+        $this->db->select('p.id_pengawas, p.id_jadwal, p.id_ruang, p.id_sesi, p.id_guru,' .
+            ' j.tgl_mulai, j.tgl_selesai, j.jam_ke,' .
+            ' b.bank_kode, b.bank_level, m.id_mapel, m.kode as kode_mapel, m.nama_mapel,' .
+            ' jn.kode_jenis, jn.nama_jenis,' .
+            ' r.kode_ruang, r.nama_ruang,' .
+            ' s.kode_sesi, s.nama_sesi, s.waktu_mulai, s.waktu_akhir');
+        $this->db->from('cbt_pengawas p');
+        $this->db->join('cbt_jadwal j', 'j.id_jadwal=p.id_jadwal');
+        $this->db->join('cbt_bank_soal b', 'b.id_bank=j.id_bank');
+        $this->db->join('master_mapel m', 'm.id_mapel=b.bank_mapel_id', 'left');
+        $this->db->join('cbt_jenis jn', 'jn.id_jenis=j.id_jenis', 'left');
+        $this->db->join('cbt_ruang r', 'r.id_ruang=p.id_ruang', 'left');
+        $this->db->join('cbt_sesi s', 's.id_sesi=p.id_sesi', 'left');
+
+        $this->db->where('p.id_tp', (int) $id_tp);
+        $this->db->where('p.id_smt', (int) $id_smt);
+        if (!empty($id_jenis)) {
+            $this->db->where('j.id_jenis', $id_jenis);
+        }
+        if (!empty($dari)) {
+            $this->db->where('j.tgl_mulai >=', $dari);
+        }
+        if (!empty($sampai)) {
+            $this->db->where('j.tgl_mulai <=', $sampai);
+        }
+        if (!empty($id_ruang) && $id_ruang !== 'all') {
+            $this->db->where('p.id_ruang', $id_ruang);
+        }
+        $this->db->order_by('j.tgl_mulai', 'ASC');
+        $this->db->order_by('s.kode_sesi', 'ASC');
+        $this->db->order_by('j.jam_ke', 'ASC');
+        $this->db->order_by('r.kode_ruang', 'ASC');
+        $this->db->order_by('m.nama_mapel', 'ASC');
+
+        $rows = $this->db->get()->result();
+        if (empty($rows)) {
+            return [];
+        }
+
+        // Ambil nama & NIP seluruh guru pengawas yang terlibat dalam 1 query
+        $guruIds = [];
+        foreach ($rows as $row) {
+            foreach (explode(',', (string) ($row->id_guru ?? '')) as $gid) {
+                $gid = trim($gid);
+                if ($gid !== '' && ctype_digit($gid)) {
+                    $guruIds[$gid] = (int) $gid;
+                }
+            }
+        }
+        $guruMap = [];
+        if (!empty($guruIds)) {
+            $gRows = $this->db->select('id_guru, nama_guru, nip')
+                ->where_in('id_guru', array_values($guruIds))
+                ->get('master_guru')
+                ->result();
+            foreach ($gRows as $g) {
+                $guruMap[(string) $g->id_guru] = $g;
+            }
+        }
+
+        // Susun 1 baris per pengawas yang ditugaskan, deduplikasi jika level berbeda di ruang+sesi+mapel+guru yang sama
+        $seen = [];
+        $list = [];
+        foreach ($rows as $row) {
+            $rawIds = array_values(array_filter(array_map('trim', explode(',', (string) ($row->id_guru ?? '')))));
+            foreach ($rawIds as $gid) {
+                if (!isset($guruMap[$gid])) {
+                    continue;
+                }
+                $mapelName = !empty($row->nama_mapel) ? $row->nama_mapel : ($row->bank_kode ?? '-');
+                $dedupKey = implode('|', [
+                    (string) ($row->tgl_mulai ?? ''),
+                    (string) ($row->id_ruang ?? ''),
+                    (string) ($row->id_sesi ?? ''),
+                    mb_strtolower(trim($mapelName)),
+                    (string) $gid
+                ]);
+                if (isset($seen[$dedupKey])) {
+                    continue;
+                }
+                $seen[$dedupKey] = true;
+
+                $gInfo = $guruMap[$gid];
+                $jamSesi = (!empty($row->waktu_mulai) && !empty($row->waktu_akhir))
+                    ? substr($row->waktu_mulai, 0, 5) . ' - ' . substr($row->waktu_akhir, 0, 5)
+                    : '';
+
+                $item = new stdClass();
+                $item->id_jadwal = $row->id_jadwal;
+                $item->tanggal = $row->tgl_mulai;
+                $item->jam_ke = $row->jam_ke;
+                $item->id_ruang = $row->id_ruang;
+                $item->ruang = !empty($row->nama_ruang) ? $row->nama_ruang : ($row->kode_ruang ?: '-');
+                $item->kode_ruang = $row->kode_ruang ?: '';
+                $item->id_sesi = $row->id_sesi;
+                $item->sesi = !empty($row->nama_sesi) ? $row->nama_sesi : ($row->kode_sesi ?: '-');
+                $item->waktu_sesi = $jamSesi;
+                $item->mapel = $mapelName;
+                $item->id_guru = $gid;
+                $item->nama_guru = trim((string) $gInfo->nama_guru);
+                $item->nip = trim((string) ($gInfo->nip ?? ''));
+                $list[] = $item;
+            }
+        }
+        return $list;
     }
 
 }

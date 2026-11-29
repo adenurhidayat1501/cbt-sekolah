@@ -43,6 +43,18 @@
                                 </div>
                             </a>
                         </div>
+                        <div class="col-lg-3 col-md-6 <?=$dnone?>">
+                            <a href="<?= base_url('cbtcetak/qrsiswa') ?>">
+                                <div class="info-box border">
+								<span class="info-box-icon bg-gradient-success elevation-1">
+									<i class="fa fa-qrcode"></i>
+								</span>
+                                    <div class="info-box-content">
+                                        <h5 class="info-box-content">QR Code Siswa</h5>
+                                    </div>
+                                </div>
+                            </a>
+                        </div>
                         <div class="col-lg-3 col-md-6">
                             <a href="<?= base_url('cbtcetak/absenpeserta') ?>">
                                 <div class="info-box border">
@@ -63,6 +75,18 @@
 								</span>
                                     <div class="info-box-content">
                                         <h5 class="info-box-content">Jadwal Pengawas</h5>
+                                    </div>
+                                </div>
+                            </a>
+                        </div>
+                        <div class="col-lg-3 col-md-6">
+                            <a href="<?= base_url('cbtcetak/absenpengawas') ?>">
+                                <div class="info-box border">
+								<span class="info-box-icon bg-gradient-info elevation-1">
+									<i class="fa fa-user-check"></i>
+								</span>
+                                    <div class="info-box-content">
+                                        <h5 class="info-box-content">Absen Pengawas</h5>
                                     </div>
                                 </div>
                             </a>
