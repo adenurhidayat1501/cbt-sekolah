@@ -118,11 +118,18 @@
         });
 
         var file = files[0];
-        console.time();
+        filename = file.name || 'upload.docx';
         var reader = new FileReader();
 
         var options = {
             styleMap: ["u => u", "strike => del"]
+        };
+        reader.onerror = function () {
+            swal.fire({
+                title: "Error",
+                text: "Gagal membaca file dokumen Word.",
+                icon: "error"
+            });
         };
         reader.onloadend = function (event) {
             var arrayBuffer = reader.result;
@@ -130,11 +137,11 @@
                 $(showDiv).html(resultObject.value);
                 setTimeout(function () {
                     $('#file-preview').children().not("table").remove();
-                    $('#file-preview').children('table').each(function (i, v) {
-                        console.log('tbls', i);
+                    $('#file-preview').children('table').each(function () {
                         $(this).addClass('table table-bordered w-100 table-soal');
 
-                        const $trs = $(this).find('tr'), headers = $trs.splice(0, 1); // header rows
+                        const $trs = $(this).find('tr');
+                        $trs.splice(0, 1); // header rows
 
                         var indexTr = 0;
                         let hide = false;
@@ -143,36 +150,35 @@
                             if (cekTbl.length === 0) {
                                 $(this).addClass('tr-soal');
                                 var $tds = $(this).find('td');
-                                $tds.each(function (it, td) {
-                                    var tdlength = $(td).closest('tr').hasClass('tr-soal');
-                                    if (tdlength) $(td).addClass('td-soal');
-                                    $(td).find('table').addClass('table table-bordered table-inner');
+                                $tds.each(function () {
+                                    var tdlength = $(this).closest('tr').hasClass('tr-soal');
+                                    if (tdlength) $(this).addClass('td-soal');
+                                    $(this).find('table').addClass('table table-bordered table-inner');
                                 });
 
                                 var rows = $(this).find("td:eq(0)").attr('rowspan');
                                 var soal = $(this).find("td:eq(1)").text().trim();
                                 var jenis = $(this).find("td:eq(2)").text().trim();
                                 if (rows != null) {
-                                    const imgSoal = $(this).find("td:eq(1)").find('img').length
+                                    const imgSoal = $(this).find("td:eq(1)").find('img').length;
                                     indexTr = 1;
                                     if (jenis === '1' || jenis === '2') {
-                                        const noSoal = soal === '' && imgSoal === 0
+                                        const noSoal = soal === '' && imgSoal === 0;
                                         var jawaban = $(this).find("td:eq(4)").text().trim();
-                                        console.log('jawaban', jawaban)
                                         hide = jawaban === '' && noSoal;
                                         if (hide) {
                                             $(this).remove();
                                         }
                                     } else if (jenis === '3') {
-                                        const imgBaris = $(this).find("td:eq(4)").find('img').length
-                                        const imgkolom = $(this).find("td:eq(6)").find('img').length
+                                        const imgBaris = $(this).find("td:eq(4)").find('img').length;
+                                        const imgkolom = $(this).find("td:eq(6)").find('img').length;
 
                                         var baris = $(this).find("td:eq(4)").text().trim();
                                         var kolom = $(this).find("td:eq(6)").text().trim();
 
-                                        const noSoal = soal === '' && imgSoal === 0
-                                        const noBaris = baris === '' && imgBaris === 0
-                                        const noKolom = kolom === '' && imgkolom === 0
+                                        const noSoal = soal === '' && imgSoal === 0;
+                                        const noBaris = baris === '' && imgBaris === 0;
+                                        const noKolom = kolom === '' && imgkolom === 0;
 
                                         hide = noBaris && noKolom && noSoal;
                                         if (hide) {
@@ -182,9 +188,9 @@
                                 } else {
                                     indexTr += 1;
                                     if (jenis === '4' || jenis === '5') {
-                                        const imgSoal = $(this).find("td:eq(1)").find('img').length
+                                        const imgSoal = $(this).find("td:eq(1)").find('img').length;
                                         var jawab = $(this).find("td:eq(3)").text().trim();
-                                        const noSoal = soal === '' && imgSoal === 0
+                                        const noSoal = soal === '' && imgSoal === 0;
                                         hide = jawab === '' && noSoal;
                                         if (hide) {
                                             $(this).remove();
@@ -196,6 +202,23 @@
                                 }
                             }
                         });
+
+                        // Hapus tabel kosong (misal bagian II-V yang tidak diisi soal)
+                        var hasValidQuestion = false;
+                        $(this).find('.tr-soal').each(function () {
+                            var j = $(this).find('td:eq(2)').text().trim();
+                            if (/^[1-5]$/.test(j)) {
+                                var qCell = $(this).find('td:eq(1)');
+                                if (qCell.text().trim() !== '' || qCell.find('img').length > 0) {
+                                    hasValidQuestion = true;
+                                    return false;
+                                }
+                            }
+                        });
+                        if (!hasValidQuestion) {
+                            $(this).remove();
+                            return;
+                        }
 
                         $(this).find('p').each(function () {
                             var arabic = /[\u0600-\u06FF]/;
@@ -215,20 +238,93 @@
                     attrId.setAttribute("value", bank_id);
                     swal.close();
 
-                }, 500);
+                }, 50);
+            }).catch(function (err) {
+                swal.fire({
+                    title: "Error",
+                    text: "Gagal memproses file Word: " + (err && err.message ? err.message : "Format file tidak didukung"),
+                    icon: "error"
+                });
             });
         };
         reader.readAsArrayBuffer(file);
     }
 
-    function getData() {
+    function cellText(html) {
+        return $('<div>').html(html || '').text().trim();
+    }
+
+    function cellHasImg(html) {
+        return $('<div>').html(html || '').find('img').length > 0;
+    }
+
+    function dataUrlToBlob(dataUrl) {
+        var parts = dataUrl.split(',');
+        if (parts.length !== 2) return null;
+        var mimeMatch = parts[0].match(/data:([^;]+);base64/i);
+        var mime = mimeMatch ? mimeMatch[1].toLowerCase() : 'image/png';
+        var ext = 'png';
+        if (mime.indexOf('jpeg') !== -1 || mime.indexOf('jpg') !== -1) ext = 'jpg';
+        else if (mime.indexOf('gif') !== -1) ext = 'gif';
+        else if (mime.indexOf('webp') !== -1) ext = 'webp';
+
+        var byteString = atob(parts[1]);
+        var ab = new ArrayBuffer(byteString.length);
+        var ia = new Uint8Array(ab);
+        for (var i = 0; i < byteString.length; i++) {
+            ia[i] = byteString.charCodeAt(i);
+        }
+        return {
+            blob: new Blob([ab], {type: mime}),
+            ext: ext
+        };
+    }
+
+    async function uploadPreviewImages() {
+        var imgs = $('#file-preview .table-soal img').filter(function () {
+            var src = $(this).attr('src') || '';
+            return src.indexOf('data:image/') === 0;
+        }).get();
+
+        var totalImgs = imgs.length;
+        for (var idx = 0; idx < totalImgs; idx++) {
+            var imgEl = imgs[idx];
+            var dataUrl = $(imgEl).attr('src');
+            var converted = dataUrlToBlob(dataUrl);
+            if (!converted) continue;
+
+            var statusEl = document.getElementById('swal2-content');
+            if (statusEl) {
+                statusEl.textContent = 'Mengunggah gambar ' + (idx + 1) + ' dari ' + totalImgs + '...';
+            }
+
+            var imgForm = new FormData($('#grouping')[0]);
+            imgForm.append('file', converted.blob, 'img_' + (idx + 1) + '.' + converted.ext);
+
+            var res = await $.ajax({
+                url: base_url + "cbtbanksoal/uploadsoalimage",
+                method: "POST",
+                processData: false,
+                contentType: false,
+                timeout: 60000,
+                data: imgForm
+            });
+
+            if (!res || !res.status || !res.src) {
+                throw new Error((res && res.message) ? res.message : ('Gagal mengunggah gambar ke-' + (idx + 1)));
+            }
+            $(imgEl).attr('src', base_url + res.src);
+        }
+    }
+
+    async function getData() {
         if (filename === '') {
             showDangerToast('Pilih File dulu');
             return;
         }
         swal.fire({
             title: "Import soal ke database",
-            text: "Silahkan tunggu....",
+            text: "Memproses dokumen dan gambar...",
             button: false,
             closeOnClickOutside: false,
             closeOnEsc: false,
@@ -239,183 +335,220 @@
             }
         });
 
-        var tempJenis = "0";
-        var index = 0;
-        var $tables = $('.table-soal');
-        var tbls = {};
+        try {
+            await uploadPreviewImages();
 
-        let formData = new FormData($('#grouping')[0])
-        formData.append("id_bank", bank_id)
-
-        $.each($tables, function (i, row) {
-            var tbl = $(this).find('.tr-soal').get().map(function (row) {
-                return $(row).find('.td-soal').get().map(function (cell) {
-                    return $(cell).html();
-                });
-            });
-            if (tbl[0] === undefined) return;
-            //console.log('tabel1', tbl[0])
-            var rowSoal = 0;
-            if (i === index) {
-                var p = tbl[0][2];
-                tempJenis = $(p).text().trim();
-                rowSoal = 0;
-
-                if (isNaN(parseInt(tempJenis))) {
-                    p = tbl[1][2];
-                    tempJenis = $(p).text().trim();
-                    rowSoal = 1;
-
-                    if (isNaN(parseInt(tempJenis))) {
-                        p = tbl[2][2];
-                        tempJenis = $(p).text().trim();
-                        rowSoal = 2;
-                    }
-                }
+            var statusEl = document.getElementById('swal2-content');
+            if (statusEl) {
+                statusEl.textContent = 'Menyimpan soal ke database...';
             }
 
-            var myRows = {};
-            var no1 = 0;
-            var no3 = 0;
-            for (let j = rowSoal; j < tbl.length; j++) {
-                var items = tbl[j];
-                myRows[j] = {};
-                if (tempJenis == "1" || tempJenis == "2") {
-                    if (items.length === 6) {
-                        var no = $(items[0]).text().trim();
-                        no1 = no;
-                        const imgCheck = $(items[1]).find('img').length > 0
-                        var soalCek = $(items[1]).text().trim();
-                        var ops = $(items[3]).text().trim();
-                        var knc = $(items[5]).text().trim();
+            var soalPayload = {};
+            var $tables = $('.table-soal');
 
-                        if (soalCek != "" || imgCheck) {
-                            formData.append('soal[' + tempJenis + ']' +'[' + no + '][soal]', encodeURIComponent(removeUrl(items[1])));
-                            formData.append('soal[' + tempJenis + ']' + '[' + no + '][opsi][' + ops + ']', encodeURIComponent(removeUrl(items[4])));
+            $.each($tables, function () {
+                var tbl = $(this).find('.tr-soal').get().map(function (row) {
+                    return $(row).find('.td-soal').get().map(function (cell) {
+                        return $(cell).html();
+                    });
+                });
+                if (!tbl || tbl.length === 0) return;
 
-                            if (knc != "" && knc.toUpperCase() == "V") {
-                                formData.append('soal[' + tempJenis + ']' + '[' + no + '][kunci][]', ops);
+                var tempJenis = "0";
+                var rowSoal = 0;
+                for (var r = 0; r < Math.min(3, tbl.length); r++) {
+                    if (tbl[r] && tbl[r].length > 2) {
+                        var cand = cellText(tbl[r][2]);
+                        if (/^[1-5]$/.test(cand)) {
+                            tempJenis = cand;
+                            rowSoal = r;
+                            break;
+                        }
+                    }
+                }
+                if (tempJenis === "0") return;
+
+                if (!soalPayload[tempJenis]) soalPayload[tempJenis] = {};
+
+                var no1 = '';
+                var no3 = '';
+                for (let j = rowSoal; j < tbl.length; j++) {
+                    var items = tbl[j];
+                    if (!items || !items.length) continue;
+
+                    if (tempJenis === "1" || tempJenis === "2") {
+                        if (items.length === 6) {
+                            var no = cellText(items[0]);
+                            const imgCheck = cellHasImg(items[1]);
+                            var soalCek = cellText(items[1]);
+                            var ops = cellText(items[3]);
+                            var knc = cellText(items[5]);
+
+                            if (no !== '' && (soalCek !== "" || imgCheck)) {
+                                no1 = no;
+                                if (!soalPayload[tempJenis][no]) {
+                                    soalPayload[tempJenis][no] = {
+                                        soal: removeUrl(items[1]),
+                                        opsi: {},
+                                        kunci: []
+                                    };
+                                } else {
+                                    soalPayload[tempJenis][no].soal = removeUrl(items[1]);
+                                }
+                                if (ops !== '') {
+                                    soalPayload[tempJenis][no].opsi[ops] = removeUrl(items[4]);
+                                    if (knc.toUpperCase() === "V") {
+                                        soalPayload[tempJenis][no].kunci.push(ops);
+                                    }
+                                }
+                            } else {
+                                no1 = '';
+                            }
+                        } else if (items.length === 3 && no1 !== '' && soalPayload[tempJenis][no1]) {
+                            var ops1 = cellText(items[0]);
+                            var knc1 = cellText(items[2]);
+                            if (ops1 !== '') {
+                                soalPayload[tempJenis][no1].opsi[ops1] = removeUrl(items[1]);
+                                if (knc1.toUpperCase() === "V") {
+                                    soalPayload[tempJenis][no1].kunci.push(ops1);
+                                }
                             }
                         }
-                    } else {
-                        myRows[j]['NO'] = no1;
-                        myRows[j]['SOAL'] = '';
-                        myRows[j]['JENIS'] = tempJenis;
-                        var ops1 = $(items[0]).text().trim();
+                    } else if (tempJenis === '3') {
+                        if (items.length === 9) {
+                            var candNo3 = cellText(items[0]);
+                            const imgSoal3 = cellHasImg(items[1]);
+                            var soalCek3 = cellText(items[1]);
 
-                        formData.append('soal[' + tempJenis + ']' + '[' + no1 + '][opsi][' + ops1 + ']', encodeURIComponent(removeUrl(items[1])));
+                            if (candNo3 !== '' && (soalCek3 !== "" || imgSoal3)) {
+                                no3 = candNo3;
+                                soalPayload[tempJenis][no3] = {
+                                    soal: removeUrl(items[1]),
+                                    baris: {},
+                                    kolom: {},
+                                    kunci: {}
+                                };
 
-                        var knc1 = $(items[2]).text().trim();
-                        if (knc1 != "" && knc1.toUpperCase() == "V") {
-                            formData.append('soal[' + tempJenis + ']' + '[' + no1 + '][kunci][]', ops1);
+                                var kd_baris = cellText(items[3]).toUpperCase();
+                                var kd_kolom = cellText(items[5]).toUpperCase();
+                                var kd_kunci = cellText(items[7]).toUpperCase();
+
+                                if (cellText(items[4]) !== "" || cellHasImg(items[4])) {
+                                    soalPayload[tempJenis][no3].baris[kd_baris] = removeUrl(items[4]);
+                                }
+                                if (cellText(items[6]) !== "" || cellHasImg(items[6])) {
+                                    soalPayload[tempJenis][no3].kolom[kd_kolom] = removeUrl(items[6]);
+                                }
+                                var kncs = cellText(items[8]).toUpperCase();
+                                if (kncs !== "") {
+                                    soalPayload[tempJenis][no3].kunci[kd_kunci] = kncs;
+                                }
+                            } else {
+                                no3 = '';
+                            }
+                        } else if (items.length === 6 && no3 !== '' && soalPayload[tempJenis][no3]) {
+                            var kd_baris1 = cellText(items[0]).toUpperCase();
+                            var kd_kolom1 = cellText(items[2]).toUpperCase();
+                            var kd_kunci1 = cellText(items[4]).toUpperCase();
+
+                            if (cellText(items[1]) !== "" || cellHasImg(items[1])) {
+                                soalPayload[tempJenis][no3].baris[kd_baris1] = removeUrl(items[1]);
+                            }
+                            if (cellText(items[3]) !== "" || cellHasImg(items[3])) {
+                                soalPayload[tempJenis][no3].kolom[kd_kolom1] = removeUrl(items[3]);
+                            }
+                            var kncs1 = cellText(items[5]).toUpperCase();
+                            if (kncs1 !== "") {
+                                soalPayload[tempJenis][no3].kunci[kd_kunci1] = kncs1;
+                            }
                         }
-                    }
-                } else if (tempJenis == '3') {
-                    if (items.length === 9) {
-                        no3 = $(items[0]).text().trim(); // nomor
-
-                        var kd_baris = $(items[3]).text().trim().toUpperCase();
-                        var kd_kolom = $(items[5]).text().trim().toUpperCase();
-                        var kd_kunci = $(items[7]).text().trim().toUpperCase();
-
-                        formData.append('soal[' + tempJenis + ']' + '[' + no3 + '][soal]', encodeURIComponent(removeUrl(items[1])));
-
-                        const imgBrs = $(items[4]).find('img').length > 0
-                        var brs = $(items[4]).text().trim();
-                        if (brs != "" || imgBrs) {
-                            formData.append('soal[' + tempJenis + ']' + '[' + no3 + '][baris][' + kd_baris + ']', encodeURIComponent(removeUrl(items[4])));
+                    } else if (items.length >= 4) {
+                        var no4 = cellText(items[0]);
+                        var soalCek4 = cellText(items[1]);
+                        if (no4 !== '' && (soalCek4 !== '' || cellHasImg(items[1]))) {
+                            soalPayload[tempJenis][no4] = {
+                                soal: removeUrl(items[1]),
+                                kunci: tempJenis === '4' ? cellText(items[3]) : removeUrl(items[3])
+                            };
                         }
-
-                        const imgKlm = $(items[6]).find('img').length > 0
-                        var klm = $(items[6]).text().trim();
-                        if (klm != "" || imgKlm) {
-                            formData.append('soal[' + tempJenis + ']' + '[' + no3 + '][kolom][' + kd_kolom + ']', encodeURIComponent(removeUrl(items[6])));
-                        }
-
-                        var kncs = $(items[8]).text().trim().toUpperCase();
-                        if (kncs != "") {
-                            formData.append('soal[' + tempJenis + ']' + '[' + no3 + '][kunci][' + kd_kunci + ']', kncs);
-                        }
-                    } else {
-                        var kd_baris1 = $(items[0]).text().trim().toUpperCase();
-                        var kd_kolom1 = $(items[2]).text().trim().toUpperCase();
-                        var kd_kunci1 = $(items[4]).text().trim().toUpperCase();
-
-                        const imgBrs1 = $(items[1]).find('img').length > 0
-                        var brs1 = $(items[1]).text().trim();
-                        if (brs1 != "" || imgBrs1) {
-                            formData.append('soal[' + tempJenis + ']' + '[' + no3 + '][baris][' + kd_baris1 + ']', encodeURIComponent(removeUrl(items[1])));
-                        }
-
-                        const imgKlm1 = $(items[3]).find('img').length > 0
-                        var klm1 = $(items[3]).text().trim();
-                        if (klm1 != "" || imgKlm1) {
-                            formData.append('soal[' + tempJenis + ']' + '[' + no3 + '][kolom][' + kd_kolom1 + ']', encodeURIComponent(removeUrl(items[3])));
-                        }
-
-                        var kncs1 = $(items[5]).text().trim().toUpperCase();
-                        if (kncs1 != "") {
-                            formData.append('soal[' + tempJenis + ']' + '[' + no3 + '][kunci][' + kd_kunci1 + ']', kncs1);
-                        }
-                    }
-                } else {
-                    var no4 = $(items[0]).text().trim();
-                    formData.append('soal[' + tempJenis + ']' + '[' + no4 + '][soal]', encodeURIComponent(removeUrl(items[1])));
-                    if (tempJenis == '4') {
-                        formData.append('soal[' + tempJenis + ']' + '[' + no4 + '][kunci]', $(items[3]).text().trim());
-                    } else {
-                        formData.append('soal[' + tempJenis + ']' + '[' + no4 + '][kunci]', encodeURIComponent(removeUrl(items[3])));
                     }
                 }
-                tbls[tempJenis] = myRows;
-            }
-            index++;
-        });
+            });
 
-        setTimeout(function () {
-            //console.log('old_json', datapost);
-            console.log('form', Object.fromEntries(formData))
+            let formData = new FormData($('#grouping')[0]);
+            formData.append("id_bank", bank_id);
+            formData.append("soal_json", JSON.stringify(soalPayload));
             sendData(formData);
-        }, 500);
+        } catch (err) {
+            var errMsg = "Gagal memproses dokumen soal.";
+            if (err && err.responseText) {
+                try {
+                    var parsed = JSON.parse(err.responseText);
+                    errMsg = parsed.message || parsed.Message || errMsg;
+                } catch (e) {
+                    errMsg = "Server mengembalikan error (" + (err.status || "HTTP") + ") saat mengunggah gambar.";
+                }
+            } else if (err && err.message) {
+                errMsg = err.message;
+            } else if (err && err.statusText) {
+                errMsg = "Gagal upload gambar: " + err.statusText;
+            }
+            swal.fire({
+                title: "Error",
+                text: errMsg,
+                icon: "error"
+            });
+        }
     }
 
     function sendData(datapost) {
-        swal.fire({
-            text: "Silahkan tunggu....",
-            button: false,
-            closeOnClickOutside: false,
-            closeOnEsc: false,
-            allowEscapeKey: false,
-            allowOutsideClick: false,
-            onOpen: () => {
-                swal.showLoading();
-            }
-        });
         $.ajax({
             url: base_url + "cbtbanksoal/uploadsoal",
             method: "POST",
             processData: false,
             contentType: false,
+            timeout: 120000,
             data: datapost,
             success: function (result) {
-                console.log("result", result);
+                if (!result || result.status === false) {
+                    swal.fire({
+                        title: "Gagal",
+                        text: (result && result.message) ? result.message : "Gagal mengimpor soal.",
+                        icon: "error"
+                    });
+                    return;
+                }
                 swal.fire({
                     title: "Sukses",
                     html: "Total isi soal: <b>" + result.total + "</b><br>Total soal diimport: <b>" + result.insert + "</b>",
                     icon: "success",
                     showCancelButton: false,
                     confirmButtonColor: "#3085d6",
-                }).then(result => {
-                    if (result.value) {
+                }).then(res => {
+                    if (res.value) {
                         window.location.href = base_url + 'cbtbanksoal';
                     }
                 });
-            }, error: function (xhr, status, error) {
-                console.log("error", xhr.responseText);
-                const err = JSON.parse(xhr.responseText)
+            },
+            error: function (xhr, status, error) {
+                var errMsg = "Terjadi kesalahan saat mengimpor soal (" + (xhr.status || status || 'network') + ").";
+                if (status === 'timeout') {
+                    errMsg = "Waktu koneksi habis saat menyimpan soal ke server. Coba lagi atau perkecil ukuran file.";
+                } else if (xhr && xhr.responseText) {
+                    try {
+                        const err = JSON.parse(xhr.responseText);
+                        errMsg = err.message || err.Message || errMsg;
+                    } catch (e) {
+                        if (xhr.status === 403) {
+                            errMsg = "Sesi / Token CSRF habis. Silakan refresh halaman lalu coba upload lagi.";
+                        } else if (xhr.status === 413) {
+                            errMsg = "Ukuran data melebihi batas server (413 Payload Too Large).";
+                        }
+                    }
+                }
                 swal.fire({
                     title: "Error",
-                    text: err.Message,
+                    text: errMsg,
                     icon: "error"
                 });
             }

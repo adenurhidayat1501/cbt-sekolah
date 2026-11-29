@@ -1387,30 +1387,61 @@ class Cbtbanksoal extends CI_Controller {
 	}
 
     function uploadSoalImage(){
-        $name = $this->input->post('name', true);
-        $src = $this->input->post('src');
-
-        if (empty($name) || empty($src)) {
-            $this->output_json(['status' => false, 'message' => 'Parameter tidak lengkap']);
-            return;
-        }
-
-        $filename = basename($name);
-        $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+        $dir = './uploads/bank_soal/';
+        if (!is_dir($dir)) @mkdir($dir, 0755, true);
         $allowed = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
-        if (!in_array($ext, $allowed)) {
-            $this->output_json(['status' => false, 'message' => 'Format file tidak diizinkan']);
-            return;
-        }
 
         try {
             $safe_rand = bin2hex(random_bytes(8));
         } catch (Exception $e) {
             $safe_rand = uniqid();
         }
-        $clean_name = 'img_soal_' . $safe_rand . '.' . $ext;
+
+        // Mode 1: upload binary (cepat, tanpa base64)
+        if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
+            $orig = basename($_FILES['file']['name'] ?? '');
+            $ext = strtolower(pathinfo($orig, PATHINFO_EXTENSION));
+            if ($ext === 'jpeg') $ext = 'jpg';
+            if (!in_array($ext, $allowed, true)) {
+                $this->output_json(['status' => false, 'message' => 'Format file tidak diizinkan']);
+                return;
+            }
+            if ((int) $_FILES['file']['size'] > 10 * 1024 * 1024) {
+                $this->output_json(['status' => false, 'message' => 'Ukuran gambar maksimal 10MB']);
+                return;
+            }
+            $clean_name = 'img_soal_' . $safe_rand . '.' . $ext;
+            $ok = move_uploaded_file($_FILES['file']['tmp_name'], $dir . $clean_name);
+            $this->output_json(['status' => (bool) $ok, 'src' => 'uploads/bank_soal/' . $clean_name]);
+            return;
+        }
+
+        // Mode 2: legacy base64
+        $name = $this->input->post('name', true);
+        $src = $this->input->post('src');
+        if (empty($name) || empty($src)) {
+            $this->output_json(['status' => false, 'message' => 'Parameter tidak lengkap']);
+            return;
+        }
+
+        $ext = strtolower(pathinfo(basename($name), PATHINFO_EXTENSION));
+        if ($ext === 'jpeg') $ext = 'jpg';
+        if (!in_array($ext, $allowed, true)) {
+            $this->output_json(['status' => false, 'message' => 'Format file tidak diizinkan']);
+            return;
+        }
+
         $src = str_replace('%2B', '+', $src);
-        $data['status'] = file_put_contents('./uploads/bank_soal/' . $clean_name, base64_decode($src));
+        if (strpos($src, 'data:') === 0 && strpos($src, ',') !== false) {
+            $src = substr($src, strpos($src, ',') + 1);
+        }
+        $binary = base64_decode($src, true);
+        if ($binary === false) {
+            $this->output_json(['status' => false, 'message' => 'Data gambar tidak valid']);
+            return;
+        }
+        $clean_name = 'img_soal_' . $safe_rand . '.' . $ext;
+        $data['status'] = file_put_contents($dir . $clean_name, $binary) !== false;
         $data['src'] = 'uploads/bank_soal/' . $clean_name;
         $this->output_json($data);
     }
@@ -1752,8 +1783,27 @@ class Cbtbanksoal extends CI_Controller {
     function uploadSoal() {
         $this->load->model('Cbt_model', 'cbt');
         $bank_id = $this->input->post('id_bank', true);
-        $datas = $this->input->post('soal', false);
         $bank = $this->cbt->getDataBankById($bank_id);
+        if (!$this->assertBankAccess($bank, true)) return;
+
+        $raw_json = $this->input->post('soal_json', false);
+        if ($raw_json !== null && $raw_json !== '') {
+            $datas = json_decode($raw_json, true);
+            $is_urlencoded = false;
+        } else {
+            $datas = $this->input->post('soal', false);
+            $is_urlencoded = true;
+        }
+
+        if (!is_array($datas) || empty($datas)) {
+            $this->output_json([
+                'status' => false,
+                'total' => 0,
+                'insert' => 0,
+                'message' => 'Data soal kosong atau ukuran unggahan melebihi batas server (post_max_size).'
+            ]);
+            return;
+        }
 
         $jml_spg1 = 0;
         $jml_spg2 = 0;
@@ -1761,37 +1811,46 @@ class Cbtbanksoal extends CI_Controller {
         $jml_siss = 0;
         $jml_sess = 0;
         $data_insert = [];
-        foreach ($datas as $jenis=>$nomor) {
-            foreach ($nomor as $no=>$v) {
-                $isi_soal = isset($v['soal']) ? $this->decode_data(rawurldecode($v['soal']), $bank_id, $jenis, $no) : "";
+        foreach ($datas as $jenis => $nomor) {
+            if (!is_array($nomor)) continue;
+            foreach ($nomor as $no => $v) {
+                if (!is_array($v)) continue;
+                $decodeField = function ($val) use ($is_urlencoded, $bank_id, $jenis, $no) {
+                    $raw = $is_urlencoded ? rawurldecode((string) $val) : (string) $val;
+                    return $this->decode_data($raw, $bank_id, $jenis, $no);
+                };
+
+                $isi_soal = isset($v['soal']) ? $decodeField($v['soal']) : "";
                 if ($isi_soal != "") {
                     $insert = [
                         'jenis' => $jenis,
                         'nomor_soal' => $no,
                         'soal' => $isi_soal,
-                        'file' => serialize([]) ,
+                        'jawaban' => '',
+                        'file' => serialize([]),
                     ];
 
                     if ($jenis == 1) {
-                        $insert['opsi_a'] = isset($v['opsi']) && isset($v['opsi']['A']) ? $this->decode_data(rawurldecode($v['opsi']['A']), $bank_id, $jenis, $no) : '';
-                        $insert['opsi_b'] = isset($v['opsi']) && isset($v['opsi']['B']) ? $this->decode_data(rawurldecode($v['opsi']['B']), $bank_id, $jenis, $no) : '';
-                        $insert['opsi_c'] = isset($v['opsi']) && isset($v['opsi']['C']) ? $this->decode_data(rawurldecode($v['opsi']['C']), $bank_id, $jenis, $no) : '';
-                        $insert['opsi_d'] = isset($v['opsi']) && isset($v['opsi']['D']) ? $this->decode_data(rawurldecode($v['opsi']['D']), $bank_id, $jenis, $no) : '';
-                        $insert['opsi_e'] = isset($v['opsi']) && isset($v['opsi']['E']) ? $this->decode_data(rawurldecode($v['opsi']['E']), $bank_id, $jenis, $no) : '';
-                        $insert['jawaban'] = isset($v['kunci']) && count($v['kunci'])>0 ? $v['kunci'][0] : '';
+                        $insert['opsi_a'] = isset($v['opsi']['A']) ? $decodeField($v['opsi']['A']) : '';
+                        $insert['opsi_b'] = isset($v['opsi']['B']) ? $decodeField($v['opsi']['B']) : '';
+                        $insert['opsi_c'] = isset($v['opsi']['C']) ? $decodeField($v['opsi']['C']) : '';
+                        $insert['opsi_d'] = isset($v['opsi']['D']) ? $decodeField($v['opsi']['D']) : '';
+                        $insert['opsi_e'] = isset($v['opsi']['E']) ? $decodeField($v['opsi']['E']) : '';
+                        $kunci_pg1 = $v['kunci'] ?? null;
+                        $insert['jawaban'] = is_array($kunci_pg1) && count($kunci_pg1) > 0 ? $kunci_pg1[0] : (is_string($kunci_pg1) ? $kunci_pg1 : '');
                         $jml_spg1 ++;
                     } elseif ($jenis == "2") {
                         $opsis = [];
                         $kuncis = [];
-                        if (isset($v['opsi'])) {
-                            foreach ($v['opsi'] as $opsi=>$jawaban) {
-                                $opsis[strtolower($opsi ?? '')] = $this->decode_data(rawurldecode($jawaban), $bank_id, $jenis, $no);
+                        if (isset($v['opsi']) && is_array($v['opsi'])) {
+                            foreach ($v['opsi'] as $opsi => $jawaban) {
+                                $opsis[strtolower((string) $opsi)] = $decodeField($jawaban);
                             }
                         }
 
-                        if (isset($v['kunci'])) {
+                        if (isset($v['kunci']) && is_array($v['kunci'])) {
                             foreach ($v['kunci'] as $jawaban) {
-                                array_push($kuncis, strtolower($jawaban ?? ''));
+                                array_push($kuncis, strtolower((string) $jawaban));
                             }
                         }
                         $insert['opsi_a'] = serialize($opsis);
@@ -1801,26 +1860,27 @@ class Cbtbanksoal extends CI_Controller {
                         $baris = [];
                         $kolom = [];
 
-                        $header = [];
-                        array_push($header, '#');
-
+                        $header = ['#'];
                         $arrKol = [];
-                        foreach ($v['kolom'] as $kd_kol=>$kol) {
-                            $kolom[$kd_kol] = $kol;
-                            if ($kol != "") array_push($header, $this->decode_data(rawurldecode($kol), $bank_id, $jenis, $no));
+                        $raw_kolom = isset($v['kolom']) && is_array($v['kolom']) ? $v['kolom'] : [];
+                        $raw_kunci = isset($v['kunci']) && is_array($v['kunci']) ? $v['kunci'] : [];
+                        $raw_baris = isset($v['baris']) && is_array($v['baris']) ? $v['baris'] : [];
 
-                            foreach ($v['kunci'] as $kd_bar=>$kd_kol) {
-                                if ($kd_kol != "") $arrKol[$kd_bar] = explode(',', $kd_kol ?? '');
-                            }
+                        foreach ($raw_kolom as $kd_kol => $kol) {
+                            $kolom[$kd_kol] = $kol;
+                            if ($kol != "") array_push($header, $decodeField($kol));
+                        }
+                        foreach ($raw_kunci as $kd_bar => $kd_kol) {
+                            if ($kd_kol != "") $arrKol[$kd_bar] = explode(',', (string) $kd_kol);
                         }
 
                         array_push($baris, $header);
                         $jwbnBaris = [];
-                        foreach ($v['baris'] as $kd_bar=>$bar) {
+                        foreach ($raw_baris as $kd_bar => $bar) {
                             $jwbn = [];
-                            if ($kd_bar != "") array_push($jwbn, $this->decode_data(rawurldecode($bar), $bank_id, $jenis, $no));
+                            if ($kd_bar != "") array_push($jwbn, $decodeField($bar));
 
-                            foreach ($kolom as $kk=>$val) {
+                            foreach ($kolom as $kk => $val) {
                                 if ($kd_bar != "" && $val != "" && isset($arrKol[$kd_bar])) {
                                     $match = in_array($kk, $arrKol[$kd_bar]);
                                     array_push($jwbn, $match ? '1' : '0');
@@ -1834,14 +1894,14 @@ class Cbtbanksoal extends CI_Controller {
                             }
                         }
                         $types = [];
-                        foreach ($jwbnBaris as $brs=>$jml) {
+                        foreach ($jwbnBaris as $brs => $jml) {
                             $jmlType = array_count_values($jml);
                             if (isset($jmlType[1]) && $jmlType[1] > 1) array_push($types, 'checkbox');
                         }
                         $type = count($types) > 0 ? '1' : '2';
 
                         $jml_baris = count($baris);
-                        $jml_kolom = count($baris[0]);
+                        $jml_kolom = isset($baris[0]) && is_array($baris[0]) ? count($baris[0]) : 0;
 
                         $jwb_jodohkan = [
                             'model' => $jml_baris == $jml_kolom ? '1' : '2',
@@ -1854,7 +1914,7 @@ class Cbtbanksoal extends CI_Controller {
                         if (isset($v['kunci'])) $insert['jawaban'] = $v['kunci'];
                         $jml_siss ++;
                     } else {
-                        if (isset($v['kunci'])) $insert['jawaban'] = $this->decode_data(rawurldecode($v['kunci']), $bank_id, $jenis, $no);
+                        if (isset($v['kunci'])) $insert['jawaban'] = $decodeField($v['kunci']);
                         $jml_sess ++;
                     }
 
@@ -1870,42 +1930,43 @@ class Cbtbanksoal extends CI_Controller {
         $tmpl['5'] = $jml_sess == $bank->tampil_esai ? '1' : '0';
 
         $inserted = [];
-        $total_soal = count($data_insert);
+        $now = time();
         foreach ($data_insert as $dins) {
             $inserted[] = [
                 'bank_id' => $bank_id,
                 'jenis' => $dins['jenis'],
                 'nomor_soal' => $dins['nomor_soal'],
                 'soal' => $dins['soal'],
-                'deskripsi'=> '',
-                'kesulitan'=> '8',
+                'deskripsi' => '',
+                'kesulitan' => '8',
                 'timer' => '0',
                 'timer_menit' => '0',
-                'file' => $dins['file'] ,
-                'created_on' => time(),
-                'updated_on' => time(),
+                'file' => $dins['file'],
+                'created_on' => $now,
+                'updated_on' => $now,
                 'opsi_a' => isset($dins['opsi_a']) ? $dins['opsi_a'] : '',
                 'opsi_b' => isset($dins['opsi_b']) ? $dins['opsi_b'] : '',
                 'opsi_c' => isset($dins['opsi_c']) ? $dins['opsi_c'] : '',
                 'opsi_d' => isset($dins['opsi_d']) ? $dins['opsi_d'] : '',
                 'opsi_e' => isset($dins['opsi_e']) ? $dins['opsi_e'] : '',
                 'jawaban' => $dins['jawaban'],
-                'tampilkan'=> $tmpl[$dins['jenis']]
+                'tampilkan' => $tmpl[$dins['jenis']] ?? '0'
             ];
         }
 
-        $data['data_insert'] = $inserted;
-        $data['total'] = count($inserted);
+        $data = [
+            'status' => false,
+            'total' => count($inserted),
+            'insert' => 0,
+            'selesai' => false
+        ];
         if (count($inserted) > 0) {
+            $this->db->trans_start();
             $this->db->where('bank_id', $bank_id);
             if ($this->db->delete('cbt_soal')) {
-                $data['insert'] = $this->db->insert_batch('cbt_soal', $inserted);
+                $data['insert'] = (int) $this->db->insert_batch('cbt_soal', $inserted);
             }
-        } else {
-            $data['insert'] = 0;
-        }
 
-        if (count($inserted)) {
             $sttmpl['1'] = $jml_spg1 >= $bank->tampil_pg ? '1' : '0';
             $sttmpl['2'] = $jml_spg2 >= $bank->tampil_kompleks ? '1' : '0';
             $sttmpl['3'] = $jml_sjod >= $bank->tampil_jodohkan ? '1' : '0';
@@ -1916,7 +1977,17 @@ class Cbtbanksoal extends CI_Controller {
             $this->db->set('status_soal', $status_soal);
             $this->db->where('id_bank', $bank_id);
             $soal_updated = $this->db->update('cbt_bank_soal');
-            $data['selesai'] = $soal_updated;
+            $this->db->trans_complete();
+
+            $trans_ok = $this->db->trans_status();
+            $data['selesai'] = (bool) ($soal_updated && $trans_ok);
+            $data['status'] = (bool) $trans_ok;
+            if (!$trans_ok) {
+                $data['insert'] = 0;
+                $data['message'] = 'Gagal menyimpan soal ke database.';
+            }
+        } else {
+            $data['message'] = 'Tidak ada soal valid yang ditemukan untuk diimpor.';
         }
 
         $this->output_json($data);
@@ -1925,53 +1996,62 @@ class Cbtbanksoal extends CI_Controller {
     function decode_data($html, $id_bank, $jenis, $nomor){
         if (empty($html)) {
             return "";
-        } else {
-            //return $html;
-            $dom = new DOMDocument();
-            $dom->preserveWhiteSpace = false;
-            $dom->formatOutput = true;
-            $dom->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_HTML_NODEFDTD | LIBXML_HTML_NOIMPLIED);
+        }
+        // Fast-path: teks biasa tanpa tag gambar tidak perlu parsing DOMDocument berulang
+        if (stripos($html, '<img') === false) {
+            return $html;
+        }
 
-            $images = $dom->getElementsByTagName('img');
-            if ($images) {
-                $numimg = 1;
-                foreach ($images as $image) {
-                    $src = $image->getAttribute('src');
-                    if (substr($src, 0, 5) === "data:") {
-                        $base64_image_string = $image->getAttribute('src');
-                        $splited = explode(',', substr($base64_image_string, 5), 2);
-                        $mime = $splited[0];
-                        $data = $splited[1];
+        $prev_libxml = libxml_use_internal_errors(true);
+        $dom = new DOMDocument();
+        $dom->preserveWhiteSpace = false;
+        $dom->formatOutput = true;
+        $dom->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_HTML_NODEFDTD | LIBXML_HTML_NOIMPLIED | LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prev_libxml);
 
-                        $mime_split_without_base64 = explode(';', $mime, 2);
-                        $mime_split = explode('/', $mime_split_without_base64[0], 2);
-                        if (count($mime_split) == 2) {
-                            $extension = strtolower($mime_split[1]);
-                            if ($extension == 'jpeg') $extension = 'jpg';
-                            $allowed_images = ['jpg', 'png', 'gif', 'webp'];
-                            if (!in_array($extension, $allowed_images)) {
-                                continue;
-                            }
+        $images = $dom->getElementsByTagName('img');
+        if ($images && $images->length > 0) {
+            $dir = './uploads/bank_soal/';
+            if (!is_dir($dir)) @mkdir($dir, 0755, true);
+            $numimg = 1;
+            foreach ($images as $image) {
+                $src = $image->getAttribute('src');
+                if (substr($src, 0, 5) === "data:") {
+                    $splited = explode(',', substr($src, 5), 2);
+                    if (count($splited) !== 2) continue;
+                    $mime = $splited[0];
+                    $data = $splited[1];
 
-                            try {
-                                $bytes = random_bytes(10);
-                            } catch (Exception $e) {
-                                $bytes = uniqid();
-                            }
-                            $output_file = 'img_' . $id_bank . $jenis . $nomor . '_' . bin2hex($bytes) . '.' . $extension;
-                            file_put_contents('./uploads/bank_soal/' . $output_file, base64_decode($data));
+                    $mime_split_without_base64 = explode(';', $mime, 2);
+                    $mime_split = explode('/', $mime_split_without_base64[0], 2);
+                    if (count($mime_split) == 2) {
+                        $extension = strtolower($mime_split[1]);
+                        if ($extension == 'jpeg') $extension = 'jpg';
+                        $allowed_images = ['jpg', 'png', 'gif', 'webp'];
+                        if (!in_array($extension, $allowed_images, true)) {
+                            continue;
+                        }
+
+                        try {
+                            $bytes = random_bytes(10);
+                        } catch (Exception $e) {
+                            $bytes = uniqid();
+                        }
+                        $output_file = 'img_' . $id_bank . $jenis . $nomor . '_' . bin2hex($bytes) . '.' . $extension;
+                        $decoded_bin = base64_decode($data, true);
+                        if ($decoded_bin !== false && file_put_contents($dir . $output_file, $decoded_bin) !== false) {
                             $image->setAttribute('src', 'uploads/bank_soal/' . $output_file);
                             $numimg++;
                         }
-                    } else {
-                        $image->setAttribute('src', str_replace(base_url(), '', $src));
                     }
+                } else {
+                    $image->setAttribute('src', str_replace(base_url(), '', $src));
                 }
-                $res = $dom->saveHTML();
-                return str_replace('<?xml encoding="UTF-8">', '', $res);
-            } else {
-                return $html;
             }
+            $res = $dom->saveHTML();
+            return str_replace('<?xml encoding="UTF-8">', '', $res);
         }
+        return $html;
     }
 }
