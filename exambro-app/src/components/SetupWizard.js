@@ -103,7 +103,8 @@ export default function SetupWizard({
                 style={styles.progressCol}
                 activeOpacity={0.75}
                 onPress={() => {
-                  if (item.num === 1 || cameraGranted) {
+                  const canPinOk = Platform.OS !== 'android' || isScreenPinned;
+                  if (item.num === 1 || (item.num === 2 && cameraGranted) || (item.num === 3 && cameraGranted && canPinOk)) {
                     setStep(item.num);
                   }
                 }}
@@ -202,7 +203,7 @@ export default function SetupWizard({
 
               <View style={[styles.badgePill, isScreenPinned ? styles.badgeSuccess : styles.badgeWarning]}>
                 <Text style={[styles.badgeText, isScreenPinned ? styles.badgeSuccessText : styles.badgeWarningText]}>
-                  {isScreenPinned ? 'TERKUNCI ✓' : 'DISARANKAN'}
+                  {isScreenPinned ? 'TERKUNCI ✓' : 'WAJIB'}
                 </Text>
               </View>
 
@@ -234,7 +235,7 @@ export default function SetupWizard({
               </View>
 
               <Text style={[styles.statusDotText, isScreenPinned && styles.statusDotOk]}>
-                ●  {isScreenPinned ? 'Layar sudah disematkan penuh' : 'Layar belum disematkan'}
+                ●  {isScreenPinned ? 'Layar sudah disematkan penuh' : 'Layar belum disematkan (wajib sebelum masuk ujian)'}
               </Text>
             </View>
 
@@ -265,18 +266,6 @@ export default function SetupWizard({
                 <Text style={styles.secondaryBtnText}>Keamanan HP</Text>
               </TouchableOpacity>
             </View>
-
-            {!isScreenPinned && (
-              <TouchableOpacity
-                style={styles.skipLinkBtn}
-                activeOpacity={0.7}
-                onPress={() => setStep(3)}
-              >
-                <Text style={styles.skipLinkText}>
-                  Lewati sementara jika HP tidak mendukung →
-                </Text>
-              </TouchableOpacity>
-            )}
           </>
         )}
 

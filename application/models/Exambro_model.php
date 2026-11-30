@@ -80,6 +80,22 @@ class Exambro_model extends CI_Model {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
             $this->db->query($sqlAudit);
         }
+
+        // Auto-migrasi kolom kode offline dinamis pada cbt_exambro_setting
+        if ($this->db->table_exists('cbt_exambro_setting')) {
+            if (!$this->db->field_exists('offline_master_code', 'cbt_exambro_setting')) {
+                @$this->db->query("ALTER TABLE `cbt_exambro_setting` ADD COLUMN `offline_master_code` varchar(100) NOT NULL DEFAULT 'SADUCI-EMERGENCY-2026'");
+            }
+            if (!$this->db->field_exists('offline_quick_pin', 'cbt_exambro_setting')) {
+                @$this->db->query("ALTER TABLE `cbt_exambro_setting` ADD COLUMN `offline_quick_pin` varchar(30) NOT NULL DEFAULT '992811'");
+            }
+            if (!$this->db->field_exists('offline_secondary_code', 'cbt_exambro_setting')) {
+                @$this->db->query("ALTER TABLE `cbt_exambro_setting` ADD COLUMN `offline_secondary_code` varchar(100) NOT NULL DEFAULT 'PASSOFFLINE99'");
+            }
+            if (!$this->db->field_exists('daily_code_prefix', 'cbt_exambro_setting')) {
+                @$this->db->query("ALTER TABLE `cbt_exambro_setting` ADD COLUMN `daily_code_prefix` varchar(20) NOT NULL DEFAULT 'SDC'");
+            }
+        }
     }
 
     public function getSetting() {
@@ -114,13 +130,31 @@ class Exambro_model extends CI_Model {
         return $this->db->insert('cbt_exambro_setting', $data);
     }
 
-    public function getActiveExitCode() {
-        $setting = $this->getSetting();
-        $custom = trim($setting->custom_exit_code ?? '');
-        if ($custom !== '') {
-            return strtoupper($custom);
+    public function getOfflineCodes($setting = null) {
+        if (!$setting) {
+            $setting = $this->getSetting();
         }
-        return 'SDC' . date('dm');
+        $custom = strtoupper(trim((string) ($setting->custom_exit_code ?? '')));
+        $master = strtoupper(trim((string) ($setting->offline_master_code ?? '')));
+        $quick  = trim((string) ($setting->offline_quick_pin ?? ''));
+        $second = strtoupper(trim((string) ($setting->offline_secondary_code ?? '')));
+        $prefix = strtoupper(trim((string) ($setting->daily_code_prefix ?? '')));
+
+        return [
+            'custom_exit_code'       => $custom,
+            'master_emergency_code'  => $master !== '' ? $master : 'SADUCI-EMERGENCY-2026',
+            'quick_numeric_pin'      => $quick !== '' ? $quick : '992811',
+            'secondary_offline_code' => $second !== '' ? $second : 'PASSOFFLINE99',
+            'daily_code_prefix'      => $prefix !== '' ? $prefix : 'SDC',
+        ];
+    }
+
+    public function getActiveExitCode() {
+        $codes = $this->getOfflineCodes();
+        if ($codes['custom_exit_code'] !== '') {
+            return $codes['custom_exit_code'];
+        }
+        return $codes['daily_code_prefix'] . date('dm');
     }
 
     public function isExambroUserAgent() {

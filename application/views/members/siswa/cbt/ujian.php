@@ -991,6 +991,12 @@ defined('BASEPATH') or exit('No direct script access allowed');
                                 $('#next').removeAttr('disabled');
                                 $('#loading').addClass('d-none');
                                 if (respon.status) {
+                                    // Matikan deteksi pindah layar sebelum keluar halaman / trigger dialog native
+                                    isExamFinished = true;
+                                    if (typeof timerOut !== 'undefined' && timerOut) {
+                                        clearTimeout(timerOut);
+                                        timerOut = null;
+                                    }
                                     if (window.ReactNativeWebView) {
                                         window.ReactNativeWebView.postMessage(JSON.stringify({
                                             type: 'EXAM_FINISHED',
@@ -1091,6 +1097,18 @@ defined('BASEPATH') or exit('No direct script access allowed');
     }
 
     function dialogWaktu() {
+        isExamFinished = true;
+        if (typeof timerOut !== 'undefined' && timerOut) {
+            clearTimeout(timerOut);
+            timerOut = null;
+        }
+        if (window.ReactNativeWebView) {
+            window.ReactNativeWebView.postMessage(JSON.stringify({
+                type: 'EXAM_FINISHED',
+                id_jadwal: '<?= $jadwal->id_jadwal ?>',
+                id_siswa: '<?= $siswa->id_siswa ?>'
+            }));
+        }
         swal.fire({
             title: "Sudah Habis",
             text: "Waktu Ujian sudah habis, hubungi proktor",
@@ -1271,9 +1289,10 @@ defined('BASEPATH') or exit('No direct script access allowed');
     var examJadwalKey = 'saduci_violations_<?= $jadwal->id_jadwal ?>_<?= $siswa->id_siswa ?>';
     var tabViolations = parseInt(sessionStorage.getItem(examJadwalKey) || '0');
     var isWarningOpen = false;
+    var isExamFinished = false;
 
     function handleTabViolation() {
-        if (isWarningOpen) return;
+        if (isExamFinished || isWarningOpen) return;
         // Don't trigger if exam already finished or timer stopped
         if (typeof timerOut === 'undefined' || timerOut === null) return;
 

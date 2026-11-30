@@ -60,6 +60,7 @@ class Exambro extends CI_Controller {
             'alarm_enabled'         => !empty($ex->alarm_enabled),
             'snapshot_enabled'      => !empty($ex->snapshot_enabled),
             'snapshot_interval_min' => max(1, intval($ex->snapshot_interval_min ?? 3)),
+            'offline_codes'         => $this->exambro->getOfflineCodes($ex),
         ];
 
         $this->output_json($response);
@@ -67,10 +68,14 @@ class Exambro extends CI_Controller {
 
     /**
      * Hitung kode keluar harian dinamis (Daily Admin Code)
-     * Format: SDC + Hari + Bulan (Contoh tanggal 16 Nov: SDC1611)
+     * Format: PREFIX + Hari + Bulan (Contoh default tanggal 16 Nov: SDC1611)
      */
-    private function get_daily_admin_code() {
-        return 'SDC' . date('dm');
+    private function get_daily_admin_code($prefix = 'SDC') {
+        $prefix = strtoupper(trim((string) $prefix));
+        if ($prefix === '') {
+            $prefix = 'SDC';
+        }
+        return $prefix . date('dm');
     }
 
     /**
@@ -100,22 +105,32 @@ class Exambro extends CI_Controller {
         $isValid = false;
         $matched_type = '';
 
-        // 0. Cek Kode Keluar Kustom yang diatur Admin di Web (/cbtlive)
+        // 0. Cek Kode Keluar Kustom & Kode Offline Dinamis yang diatur Admin di Web (/cbtlive)
         $exSetting = $this->exambro->getSetting();
-        $customCode = strtoupper(trim($exSetting->custom_exit_code ?? ''));
+        $codes = $this->exambro->getOfflineCodes($exSetting);
+        $customCode = $codes['custom_exit_code'];
+
         if ($customCode !== '' && $code_upper === $customCode) {
             $isValid = true;
             $matched_type = 'CUSTOM_ADMIN_CODE';
         }
 
-        // 1. Cek Master Emergency Backup Code (yang tertanam di coding)
-        if (!$isValid && ($code_upper === self::MASTER_EMERGENCY_CODE || $code === self::MASTER_NUMERIC_CODE)) {
+        // 1. Cek Master Emergency Backup Code, PIN Cepat Offline, & Kode Cadangan Offline
+        if (!$isValid && $code_upper === $codes['master_emergency_code']) {
             $isValid = true;
             $matched_type = 'MASTER_EMERGENCY_CODE';
         }
+        if (!$isValid && $code === $codes['quick_numeric_pin']) {
+            $isValid = true;
+            $matched_type = 'QUICK_NUMERIC_PIN';
+        }
+        if (!$isValid && $code_upper === $codes['secondary_offline_code']) {
+            $isValid = true;
+            $matched_type = 'SECONDARY_OFFLINE_CODE';
+        }
 
-        // 2. Cek Daily Dynamic Admin Code (SDC + TanggalBulan) — berlaku jika tidak ada custom override atau tetap valid
-        if (!$isValid && $customCode === '' && $code_upper === strtoupper($this->get_daily_admin_code())) {
+        // 2. Cek Daily Dynamic Admin Code (PREFIX + TanggalBulan) — berlaku jika tidak ada custom override
+        if (!$isValid && $customCode === '' && $code_upper === $this->get_daily_admin_code($codes['daily_code_prefix'])) {
             $isValid = true;
             $matched_type = 'DAILY_ADMIN_CODE';
         }
@@ -220,6 +235,7 @@ class Exambro extends CI_Controller {
             'snapshot_interval_min' => max(1, intval($ex->snapshot_interval_min ?? 3)),
             'min_version'           => $ex->min_version ?? '1.0.0',
             'apk_download_url'      => $ex->apk_download_url ?? '',
+            'offline_codes'         => $this->exambro->getOfflineCodes($ex),
             'pending_commands'      => $pendingCommands,
         ]);
     }
@@ -395,16 +411,25 @@ class Exambro extends CI_Controller {
             return;
         }
 
+        $offlineMaster = strtoupper(trim($this->input->post('offline_master_code', true) ?? ''));
+        $offlineQuick  = preg_replace('/\s+/', '', trim($this->input->post('offline_quick_pin', true) ?? ''));
+        $offlineSecond = strtoupper(trim($this->input->post('offline_secondary_code', true) ?? ''));
+        $dailyPrefix   = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', trim($this->input->post('daily_code_prefix', true) ?? '')));
+
         $data = [
-            'require_exambro'       => $this->input->post('require_exambro') ? 1 : 0,
-            'custom_exit_code'      => strtoupper(trim($this->input->post('custom_exit_code', true) ?? '')),
-            'min_version'           => trim($this->input->post('min_version', true) ?? '1.0.0') ?: '1.0.0',
-            'apk_download_url'      => trim($this->input->post('apk_download_url', true) ?? ''),
-            'alarm_enabled'         => $this->input->post('alarm_enabled') ? 1 : 0,
-            'snapshot_enabled'      => $this->input->post('snapshot_enabled') ? 1 : 0,
-            'snapshot_interval_min' => max(1, min(30, intval($this->input->post('snapshot_interval_min') ?: 3))),
-            'wa_alert_enabled'      => $this->input->post('wa_alert_enabled') ? 1 : 0,
-            'wa_cpu_threshold'      => max(50, min(99, intval($this->input->post('wa_cpu_threshold') ?: 85))),
+            'require_exambro'        => $this->input->post('require_exambro') ? 1 : 0,
+            'custom_exit_code'       => strtoupper(trim($this->input->post('custom_exit_code', true) ?? '')),
+            'offline_master_code'    => $offlineMaster !== '' ? $offlineMaster : 'SADUCI-EMERGENCY-2026',
+            'offline_quick_pin'      => $offlineQuick !== '' ? $offlineQuick : '992811',
+            'offline_secondary_code' => $offlineSecond !== '' ? $offlineSecond : 'PASSOFFLINE99',
+            'daily_code_prefix'      => $dailyPrefix !== '' ? $dailyPrefix : 'SDC',
+            'min_version'            => trim($this->input->post('min_version', true) ?? '1.0.0') ?: '1.0.0',
+            'apk_download_url'       => trim($this->input->post('apk_download_url', true) ?? ''),
+            'alarm_enabled'          => $this->input->post('alarm_enabled') ? 1 : 0,
+            'snapshot_enabled'       => $this->input->post('snapshot_enabled') ? 1 : 0,
+            'snapshot_interval_min'  => max(1, min(30, intval($this->input->post('snapshot_interval_min') ?: 3))),
+            'wa_alert_enabled'       => $this->input->post('wa_alert_enabled') ? 1 : 0,
+            'wa_cpu_threshold'       => max(50, min(99, intval($this->input->post('wa_cpu_threshold') ?: 85))),
         ];
 
         $ok = $this->exambro->saveSetting($data);
@@ -413,13 +438,16 @@ class Exambro extends CI_Controller {
                 . ', Snapshot=' . ($data['snapshot_enabled'] ? 'ON(' . $data['snapshot_interval_min'] . 'm)' : 'OFF')
                 . ', Alarm=' . ($data['alarm_enabled'] ? 'ON' : 'OFF')
                 . ', WAAlert=' . ($data['wa_alert_enabled'] ? 'ON' : 'OFF')
-                . ', Kode=' . $this->exambro->getActiveExitCode();
+                . ', Kode=' . $this->exambro->getActiveExitCode()
+                . ', Master=' . $data['offline_master_code']
+                . ', Pin=' . $data['offline_quick_pin'];
             $this->exambro->logProctorAudit('UPDATE_EXAMBRO_SETTING', 'Pengaturan Exambro', $summary);
         }
         $this->output_json([
             'status'           => (bool) $ok,
             'message'          => $ok ? 'Pengaturan Saduci Exambro berhasil disimpan!' : 'Gagal menyimpan pengaturan.',
             'active_exit_code' => $this->exambro->getActiveExitCode(),
+            'offline_codes'    => $this->exambro->getOfflineCodes(),
             'setting'          => $this->exambro->getSetting(),
         ]);
     }

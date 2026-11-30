@@ -12,6 +12,7 @@ import {
   PermissionsAndroid,
   Linking,
   AppState,
+  BackHandler,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Image } from 'expo-image';
@@ -25,6 +26,10 @@ import { useKioskMode } from './src/hooks/useKioskMode';
 import { generateInjectedJavaScript } from './src/services/cbtBridge';
 import { fetchServerInfo, uploadExamSnapshot } from './src/services/apiService';
 import { openAndroidSecuritySettings, playViolationAlarm } from './src/services/kioskLockService';
+import {
+  loadCachedOfflineBackupCodes,
+  syncOfflineBackupCodes,
+} from './src/utils/exitCodeValidator';
 import SplashOverlay from './src/components/SplashOverlay';
 import DeviceStatusBar from './src/components/DeviceStatusBar';
 import SetupWizard from './src/components/SetupWizard';
@@ -97,6 +102,8 @@ export default function App() {
     examContextRef.current = examContext;
   }, [examContext]);
 
+  const examFinishedRef = useRef(false);
+
   useEffect(() => {
     serverPolicyRef.current = serverPolicy;
   }, [serverPolicy]);
@@ -133,6 +140,10 @@ export default function App() {
       setIsOutdatedVersion(true);
     } else {
       setIsOutdatedVersion(false);
+    }
+
+    if (cfg.offlineCodes) {
+      syncOfflineBackupCodes(cfg.offlineCodes);
     }
   }, []);
 
@@ -274,7 +285,8 @@ export default function App() {
 
       if (mounted) setSplashStatusText('Menyiapkan ruang ujian aman...');
 
-      // 1b. Muat URL tersimpan
+      // 1b. Muat URL tersimpan & cache kode keluar offline terakhir
+      await loadCachedOfflineBackupCodes();
       let activeUrl = APP_CONFIG.DEFAULT_URL;
       try {
         const savedUrl = await AsyncStorage.getItem(STORAGE_KEY_URL);
@@ -287,7 +299,7 @@ export default function App() {
         console.warn('Load storage error:', e);
       }
 
-      // 1c. Cek kebijakan & versi minimum dari server CBT
+      // 1c. Cek kebijakan, kode keluar, & versi minimum dari server CBT
       try {
         const info = await fetchServerInfo(activeUrl);
         if (info && info.status && mounted) {
@@ -297,6 +309,7 @@ export default function App() {
             snapshotIntervalMin: Number(info.snapshot_interval_min) || 5,
             minVersion: info.min_version || '1.0.0',
             apkDownloadUrl: info.apk_download_url || '',
+            offlineCodes: info.offline_codes || null,
           });
         }
       } catch {
@@ -320,6 +333,7 @@ export default function App() {
   // 2. Deteksi Pelanggaran (Minimalkan Aplikasi / Pindah Tab / Home)
   const handleViolationDetected = useCallback(
     () => {
+      if (examFinishedRef.current) return;
       setViolationCount((prev) => {
         const nextCount = prev + 1;
         AsyncStorage.setItem(STORAGE_KEY_VIOLATIONS, String(nextCount)).catch(() => {});
@@ -454,6 +468,38 @@ export default function App() {
     }
   };
 
+  const clearWebSessionBeforeExit = useCallback(async () => {
+    try {
+      if (webViewRef.current) {
+        let originBase = '';
+        try {
+          originBase = new URL(serverUrl).origin;
+        } catch {
+          originBase = APP_CONFIG.DEFAULT_URL;
+        }
+        webViewRef.current.injectJavaScript(`
+          try {
+            if (window.sessionStorage) sessionStorage.clear();
+            var cookies = document.cookie ? document.cookie.split(';') : [];
+            for (var i = 0; i < cookies.length; i++) {
+              var eq = cookies[i].indexOf('=');
+              var name = eq > -1 ? cookies[i].substr(0, eq).trim() : cookies[i].trim();
+              if (name) {
+                document.cookie = name + '=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/';
+              }
+            }
+            fetch('${originBase}/auth/logout', { method: 'GET', credentials: 'include' }).catch(function(){});
+          } catch (e) {}
+          true;
+        `);
+        webViewRef.current.clearCache?.(true);
+        webViewRef.current.clearHistory?.();
+        webViewRef.current.clearFormData?.();
+      }
+    } catch {}
+    await releaseScreenPinning();
+  }, [serverUrl, releaseScreenPinning]);
+
   const handleStartExamPortal = async () => {
     if (!cameraGranted && Platform.OS === 'android') {
       const granted = await requestCameraPermissionUpfront();
@@ -469,6 +515,25 @@ export default function App() {
         return;
       }
     }
+
+    if (Platform.OS === 'android' && !isScreenPinned) {
+      Alert.alert(
+        'Sematkan Layar Wajib',
+        'Setiap membuka aplikasi, Anda wajib menyematkan layar (Pin Layar) terlebih dahulu sebelum masuk ke portal ujian.',
+        [
+          {
+            text: 'Sematkan Sekarang',
+            onPress: () => handleActivatePinScreen(),
+          },
+          {
+            text: 'Keamanan HP',
+            onPress: () => openAndroidSecuritySettings(),
+          },
+        ]
+      );
+      return;
+    }
+
     setIsSetupComplete(true);
   };
 
@@ -478,6 +543,7 @@ export default function App() {
       const data = JSON.parse(event.nativeEvent.data);
 
       if (data.type === 'EXAM_STARTED') {
+        examFinishedRef.current = false;
         setIsExamLocked(true);
         setExamContext((prev) => ({
           ...prev,
@@ -487,17 +553,34 @@ export default function App() {
           nis: data.nis || prev.nis,
         }));
       } else if (data.type === 'EXAM_FINISHED') {
+        examFinishedRef.current = true;
+        setShowViolationModal(false);
+        setIsExamLocked(false);
+        releaseScreenPinning().catch(() => {});
         Alert.alert(
-          'Ujian Selesai',
-          'Ujian Anda telah diselesaikan. Anda dapat memanggil pengawas untuk menutup aplikasi.',
-          [{ text: 'OK' }]
+          '🎉 Ujian Selesai',
+          'Ujian Anda telah selesai dan kunci layar telah dibuka otomatis. Anda boleh tetap di portal atau keluar dari aplikasi.',
+          [
+            { text: 'Tetap di Portal', style: 'cancel' },
+            {
+              text: 'Keluar dari Aplikasi',
+              onPress: async () => {
+                await clearWebSessionBeforeExit();
+                if (Platform.OS === 'android') {
+                  BackHandler.exitApp();
+                }
+              },
+            },
+          ]
         );
       } else if (data.type === 'VIOLATION_OCCURRED') {
+        if (examFinishedRef.current) return;
         const count = data.count || data.tabViolations || violationCount + 1;
         setViolationCount(count);
         setShowViolationModal(true);
       } else if (data.type === 'PAGE_LOADED') {
         if (data.isExamPage) {
+          examFinishedRef.current = false;
           setIsExamLocked(true);
         }
       } else if (data.type === 'SNAPSHOT_CAPTURED' && data.image_base64) {
@@ -703,9 +786,10 @@ export default function App() {
             allowFileAccessFromFileURLs={false}
             allowUniversalAccessFromFileURLs={false}
             mixedContentMode="never"
-            sharedCookiesEnabled={true}
-            thirdPartyCookiesEnabled={true}
-            cacheEnabled={true}
+            incognito={true}
+            sharedCookiesEnabled={false}
+            thirdPartyCookiesEnabled={false}
+            cacheEnabled={false}
             setSupportMultipleWindows={false}
             showsHorizontalScrollIndicator={false}
             showsVerticalScrollIndicator={false}
@@ -785,7 +869,7 @@ export default function App() {
           setIsExamLocked(false);
           setShowViolationModal(false);
         }}
-        onBeforeExitApp={releaseScreenPinning}
+        onBeforeExitApp={clearWebSessionBeforeExit}
         onOpenSettings={() => setShowSettingsModal(true)}
       />
 

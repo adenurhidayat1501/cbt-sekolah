@@ -1,20 +1,97 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { APP_CONFIG } from '../config/constants';
 import { verifyExitCodeOnline } from '../services/apiService';
+
+const STORAGE_KEY_OFFLINE_CODES = '@saduci_exambro_offline_codes';
+
+// Cache in-memory agar validasi offline cepat & langsung terbaca tanpa delay I/O
+let cachedOfflineCodes = null;
+
+function normalizeServerCodes(serverCodes) {
+  if (!serverCodes || typeof serverCodes !== 'object') return null;
+  const fallback = APP_CONFIG.OFFLINE_BACKUP_CODES;
+  return {
+    CUSTOM_EXIT_CODE: String(serverCodes.custom_exit_code || '').trim().toUpperCase(),
+    MASTER_EMERGENCY_CODE:
+      String(serverCodes.master_emergency_code || fallback.MASTER_EMERGENCY_CODE)
+        .trim()
+        .toUpperCase() || fallback.MASTER_EMERGENCY_CODE,
+    QUICK_NUMERIC_PIN:
+      String(serverCodes.quick_numeric_pin || fallback.QUICK_NUMERIC_PIN).trim() ||
+      fallback.QUICK_NUMERIC_PIN,
+    SECONDARY_OFFLINE_CODE:
+      String(serverCodes.secondary_offline_code || fallback.SECONDARY_OFFLINE_CODE)
+        .trim()
+        .toUpperCase() || fallback.SECONDARY_OFFLINE_CODE,
+    DAILY_CODE_PREFIX:
+      String(serverCodes.daily_code_prefix || fallback.DAILY_CODE_PREFIX)
+        .trim()
+        .toUpperCase() || fallback.DAILY_CODE_PREFIX,
+  };
+}
+
+/**
+ * Muat kode keluar offline yang pernah tersinkron dari server (AsyncStorage) saat app dibuka.
+ */
+export async function loadCachedOfflineBackupCodes() {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY_OFFLINE_CODES);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        cachedOfflineCodes = {
+          ...APP_CONFIG.OFFLINE_BACKUP_CODES,
+          CUSTOM_EXIT_CODE: '',
+          ...parsed,
+        };
+      }
+    }
+  } catch {
+    // Abaikan error baca cache; gunakan default constants
+  }
+  return getEffectiveOfflineCodes();
+}
+
+/**
+ * Simpan pembaruan kode dari server CBT (/exambro/info & /exambro/heartbeat) ke cache HP siswa
+ * supaya saat HP siswa offline pun kode terbaru yang diset di web tetap langsung berfungsi.
+ */
+export async function syncOfflineBackupCodes(serverCodes) {
+  const normalized = normalizeServerCodes(serverCodes);
+  if (!normalized) return;
+  cachedOfflineCodes = normalized;
+  try {
+    await AsyncStorage.setItem(STORAGE_KEY_OFFLINE_CODES, JSON.stringify(normalized));
+  } catch {
+    // Abaikan jika gagal menulis storage
+  }
+}
+
+export function getEffectiveOfflineCodes() {
+  return (
+    cachedOfflineCodes || {
+      CUSTOM_EXIT_CODE: '',
+      ...APP_CONFIG.OFFLINE_BACKUP_CODES,
+    }
+  );
+}
 
 export function getDailyProctorCode(date = new Date()) {
   const day = String(date.getDate()).padStart(2, '0');
   const month = String(date.getMonth() + 1).padStart(2, '0');
-  return `${APP_CONFIG.OFFLINE_BACKUP_CODES.DAILY_CODE_PREFIX}${day}${month}`;
+  const { DAILY_CODE_PREFIX } = getEffectiveOfflineCodes();
+  return `${DAILY_CODE_PREFIX || 'SDC'}${day}${month}`;
 }
 
 export function validateOfflineExitCode(inputCode) {
   const trimmed = (inputCode || '').trim();
   const upper = trimmed.toUpperCase();
   const {
+    CUSTOM_EXIT_CODE,
     MASTER_EMERGENCY_CODE,
     QUICK_NUMERIC_PIN,
     SECONDARY_OFFLINE_CODE,
-  } = APP_CONFIG.OFFLINE_BACKUP_CODES;
+  } = getEffectiveOfflineCodes();
 
   if (!trimmed) {
     return {
@@ -22,6 +99,15 @@ export function validateOfflineExitCode(inputCode) {
       source: 'OFFLINE',
       matchedType: null,
       message: 'Kode keluar tidak boleh kosong.',
+    };
+  }
+
+  if (CUSTOM_EXIT_CODE && upper === CUSTOM_EXIT_CODE) {
+    return {
+      valid: true,
+      source: 'OFFLINE',
+      matchedType: 'CUSTOM_ADMIN_CODE',
+      message: 'Kode Keluar Pengawas valid (Cache Offline).',
     };
   }
 
@@ -52,7 +138,7 @@ export function validateOfflineExitCode(inputCode) {
     };
   }
 
-  if (upper === getDailyProctorCode()) {
+  if (!CUSTOM_EXIT_CODE && upper === getDailyProctorCode()) {
     return {
       valid: true,
       source: 'OFFLINE',
@@ -103,7 +189,7 @@ export async function validateExitCode({ code, isOnline, examContext }) {
         };
       }
 
-      // Izinkan fallback jika kode termasuk backup lokal (mis. PASSOFFLINE99)
+      // Izinkan fallback ke cache lokal jika kode cocok
       if (offlineCheck.valid) {
         return offlineCheck;
       }
@@ -115,7 +201,7 @@ export async function validateExitCode({ code, isOnline, examContext }) {
         message: serverRes?.message || 'Kode keluar salah atau tidak diizinkan.',
       };
     } catch {
-      // Server tidak terjangkau / timeout -> fallback ke validasi offline
+      // Server tidak terjangkau / timeout -> fallback ke validasi cache offline
       if (offlineCheck.valid) {
         return offlineCheck;
       }

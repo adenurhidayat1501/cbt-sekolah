@@ -275,7 +275,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
                             <div class="row mt-2">
                                 <div class="col-md-3 mb-2">
                                     <label class="text-xs font-weight-bold text-muted mb-1">Kode Keluar Kustom (Opsional)</label>
-                                    <input type="text" class="form-control form-control-sm" name="custom_exit_code" id="inp-custom-exit" value="<?= htmlspecialchars($ex_set->custom_exit_code ?? '') ?>" placeholder="Kosong = SDC<?= date('dm') ?>">
+                                    <input type="text" class="form-control form-control-sm" name="custom_exit_code" id="inp-custom-exit" value="<?= htmlspecialchars($ex_set->custom_exit_code ?? '') ?>" placeholder="Kosong = <?= htmlspecialchars(($ex_set->daily_code_prefix ?? 'SDC') . date('dm')) ?>">
                                 </div>
                                 <div class="col-md-2 mb-2">
                                     <label class="text-xs font-weight-bold text-muted mb-1">Interval Foto (Menit)</label>
@@ -292,6 +292,27 @@ defined('BASEPATH') or exit('No direct script access allowed');
                                 <div class="col-md-3 mb-2">
                                     <label class="text-xs font-weight-bold text-muted mb-1">Link Unduh APK Terbaru</label>
                                     <input type="url" class="form-control form-control-sm" name="apk_download_url" value="<?= htmlspecialchars($ex_set->apk_download_url ?? '') ?>" placeholder="https://...">
+                                </div>
+                            </div>
+                            <div class="row mt-1 pt-2 border-top">
+                                <div class="col-md-3 mb-2">
+                                    <label class="text-xs font-weight-bold text-muted mb-1">Kode Master Darurat Offline</label>
+                                    <input type="text" class="form-control form-control-sm text-uppercase" name="offline_master_code" value="<?= htmlspecialchars(!empty($ex_set->offline_master_code) ? $ex_set->offline_master_code : 'SADUCI-EMERGENCY-2026') ?>" placeholder="SADUCI-EMERGENCY-2026">
+                                </div>
+                                <div class="col-md-3 mb-2">
+                                    <label class="text-xs font-weight-bold text-muted mb-1">PIN Cepat Offline</label>
+                                    <input type="text" class="form-control form-control-sm" name="offline_quick_pin" value="<?= htmlspecialchars(!empty($ex_set->offline_quick_pin) ? $ex_set->offline_quick_pin : '992811') ?>" placeholder="992811">
+                                </div>
+                                <div class="col-md-3 mb-2">
+                                    <label class="text-xs font-weight-bold text-muted mb-1">Kode Cadangan Offline</label>
+                                    <input type="text" class="form-control form-control-sm text-uppercase" name="offline_secondary_code" value="<?= htmlspecialchars(!empty($ex_set->offline_secondary_code) ? $ex_set->offline_secondary_code : 'PASSOFFLINE99') ?>" placeholder="PASSOFFLINE99">
+                                </div>
+                                <div class="col-md-3 mb-2">
+                                    <label class="text-xs font-weight-bold text-muted mb-1">Prefix Kode Harian</label>
+                                    <input type="text" class="form-control form-control-sm text-uppercase" name="daily_code_prefix" value="<?= htmlspecialchars(!empty($ex_set->daily_code_prefix) ? $ex_set->daily_code_prefix : 'SDC') ?>" placeholder="SDC">
+                                </div>
+                                <div class="col-12">
+                                    <small class="text-info"><i class="fas fa-sync-alt mr-1"></i>Semua kode di atas otomatis tersinkron ke memori offline HP siswa saat terhubung ke server, sehingga tetap bisa dipakai walau HP siswa sedang offline.</small>
                                 </div>
                             </div>
                             <div class="text-right mt-2">

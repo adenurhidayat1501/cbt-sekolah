@@ -1847,14 +1847,16 @@ class Wa_model extends CI_Model {
     public function formatExambroCodeMessage() {
         $this->load->model('Exambro_model', 'exambro');
         $ex = $this->exambro->getSetting();
+        $codes = $this->exambro->getOfflineCodes($ex);
         $activeCode = $this->exambro->getActiveExitCode();
 
         $msg = "🔐 *KODE KELUAR & KEAMANAN EXAMBRO*\n";
         $msg .= "📅 " . date('d/m/Y H:i') . " WIB\n";
         $msg .= "────────────────────────────\n";
         $msg .= "🔑 *Kode Keluar Aktif:* `{$activeCode}`\n";
-        $msg .= "🆘 *PIN Cepat Offline:* `992811`\n";
-        $msg .= "🆘 *Master Darurat:* `SADUCI-EMERGENCY-2026`\n\n";
+        $msg .= "🆘 *PIN Cepat Offline:* `{$codes['quick_numeric_pin']}`\n";
+        $msg .= "🆘 *Kode Cadangan Offline:* `{$codes['secondary_offline_code']}`\n";
+        $msg .= "🆘 *Master Darurat:* `{$codes['master_emergency_code']}`\n\n";
         $msg .= "⚙️ *Status Kebijakan Saat Ini:*\n";
         $msg .= "• Wajib Pakai Exambro: *" . (!empty($ex->require_exambro) ? 'ON 🔒' : 'OFF 🔓') . "*\n";
         $msg .= "• Auto-Snapshot Kamera: *" . (!empty($ex->snapshot_enabled) ? 'ON 📸 (' . intval($ex->snapshot_interval_min) . 'm)' : 'OFF') . "*\n";

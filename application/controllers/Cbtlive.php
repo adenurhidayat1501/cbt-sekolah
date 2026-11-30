@@ -488,11 +488,15 @@ class Cbtlive extends CI_Controller {
                 'unpinned_exambro' => $count_unpinned,
                 'total_violations' => $count_total_violations,
             ],
-            'exambro_security' => [
-                'daily_exit_code' => 'SDC' . date('dm'),
-                'master_emergency_code' => 'SADUCI-EMERGENCY-2026',
-                'numeric_emergency_pin' => '992811',
-            ],
+            'exambro_security' => (function () {
+                $codes = $this->exambro->getOfflineCodes();
+                return [
+                    'daily_exit_code' => $this->exambro->getActiveExitCode(),
+                    'master_emergency_code' => $codes['master_emergency_code'],
+                    'numeric_emergency_pin' => $codes['quick_numeric_pin'],
+                    'secondary_offline_code' => $codes['secondary_offline_code'],
+                ];
+            })(),
             'students' => $student_list,
             'server_time' => date('d-m-Y H:i:s'),
         ];

@@ -224,6 +224,7 @@ export function useDeviceMonitor(
             snapshotIntervalMin: Number(res.snapshot_interval_min) || 3,
             minVersion: res.min_version || '1.0.0',
             apkDownloadUrl: res.apk_download_url || '',
+            offlineCodes: res.offline_codes || null,
           });
 
           if (Array.isArray(res.pending_commands) && res.pending_commands.length > 0) {
