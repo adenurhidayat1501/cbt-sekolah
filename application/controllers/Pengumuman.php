@@ -21,6 +21,7 @@ class Pengumuman extends CI_Controller {
         $this->load->model('Kelas_model', 'kelas');
         $this->load->model('Dropdown_model', 'dropdown');
         $this->load->model('Post_model', 'post');
+        $this->load->model('Exam_popup_model', 'exam_popup');
         $this->form_validation->set_error_delimiters('', '');
     }
 
@@ -47,12 +48,15 @@ class Pengumuman extends CI_Controller {
         $data['gurus'] = $this->dropdown->getAllGuru();
         $kelas = $this->dropdown->getAllKeyKodeKelas($tp->id_tp, $smt->id_smt);
         $data['kelas'] = $kelas;
+        $data['kelas_by_id'] = $this->dropdown->getAllKelas($tp->id_tp, $smt->id_smt);
+        $data['siswas'] = $this->exam_popup->getActiveSiswaList($tp->id_tp, $smt->id_smt);
         $data['running_text'] = $this->dashboard->getRunningText();
 
         if($this->ion_auth->is_admin()){
             $data['subjudul'] = 'Semua Pengumuman';
             $data['profile'] = $this->dashboard->getProfileAdmin($user->id);
             $data['pengumumans'] = $this->post->getPostUser(0);
+            $data['exam_popups'] = $this->exam_popup->getAllPopups(30, null);
 
             $this->load->view('_templates/dashboard/_header', $data);
             $this->load->view('pengumuman/data');
@@ -62,6 +66,7 @@ class Pengumuman extends CI_Controller {
             $guru = $this->dashboard->getDataGuruByUserId($user->id, $tp->id_tp, $smt->id_smt);
             $data['guru'] = $guru;
             $data['pengumumans'] = $this->post->getPostUser($guru->id_guru);
+            $data['exam_popups'] = $this->exam_popup->getAllPopups(30, $guru ? (int) $guru->id_guru : -1);
             $this->load->view('members/guru/templates/header', $data);
             $this->load->view('pengumuman/data');
             $this->load->view('members/guru/templates/footer');
@@ -336,5 +341,154 @@ class Pengumuman extends CI_Controller {
         $this->db->where('id_text', $id);
         $deleted = $this->db->delete('running_text');
         $this->output_json($deleted);
+    }
+
+    public function save_popup_ujian() {
+        $pesan = trim((string) $this->input->post('pesan', true));
+        if ($pesan === '') {
+            $this->output_json(['status' => false, 'message' => 'Isi pesan pop-up tidak boleh kosong.']);
+            return;
+        }
+
+        $judul = trim((string) $this->input->post('judul', true));
+        if ($judul === '') {
+            $judul = 'Pengumuman Ujian';
+        }
+
+        $tipe = (string) $this->input->post('tipe', true);
+        if (!in_array($tipe, ['info', 'warning', 'danger'], true)) {
+            $tipe = 'info';
+        }
+
+        $targetType = (string) $this->input->post('target_type', true);
+        if (!in_array($targetType, ['all', 'kelas', 'siswa'], true)) {
+            $targetType = 'all';
+        }
+
+        $tp = $this->master->getTahunActive();
+        $smt = $this->master->getSemesterActive();
+
+        $createdBy = 'Admin';
+        $createdById = 0;
+        if (!$this->ion_auth->is_admin()) {
+            $user = $this->ion_auth->user()->row();
+            $guru = $this->dashboard->getDataGuruByUserId($user->id, $tp->id_tp, $smt->id_smt);
+            if ($guru) {
+                $createdBy = $guru->nama_guru;
+                $createdById = (int) $guru->id_guru;
+            }
+        }
+
+        $targetIds = null;
+        $targetLabel = 'Seluruh Kelas';
+
+        if ($targetType === 'kelas') {
+            $rawKelas = $this->input->post('target_kelas');
+            $kelasIds = is_array($rawKelas) ? array_values(array_unique(array_filter(array_map('intval', $rawKelas), function ($v) {
+                return $v > 0;
+            }))) : [];
+            if (empty($kelasIds)) {
+                $this->output_json(['status' => false, 'message' => 'Pilih minimal satu kelas.']);
+                return;
+            }
+            $allKelas = $this->dropdown->getAllKelas($tp->id_tp, $smt->id_smt);
+            $names = [];
+            foreach ($kelasIds as $kid) {
+                $names[] = isset($allKelas[$kid]) ? $allKelas[$kid] : ('Kelas #' . $kid);
+            }
+            $targetIds = json_encode($kelasIds);
+            $targetLabel = 'Kelas: ' . implode(', ', $names);
+        } elseif ($targetType === 'siswa') {
+            $rawSiswa = $this->input->post('target_siswa');
+            $siswaIds = is_array($rawSiswa) ? array_values(array_unique(array_filter(array_map('intval', $rawSiswa), function ($v) {
+                return $v > 0;
+            }))) : [];
+            if (empty($siswaIds)) {
+                $this->output_json(['status' => false, 'message' => 'Pilih minimal satu siswa.']);
+                return;
+            }
+            $allSiswa = $this->exam_popup->getActiveSiswaList($tp->id_tp, $smt->id_smt);
+            $siswaMap = [];
+            foreach ($allSiswa as $s) {
+                $siswaMap[(int) $s->id_siswa] = $s->nama . ($s->nama_kelas ? ' (' . $s->nama_kelas . ')' : '');
+            }
+            $names = [];
+            foreach (array_slice($siswaIds, 0, 5) as $sid) {
+                $names[] = isset($siswaMap[$sid]) ? $siswaMap[$sid] : ('Siswa #' . $sid);
+            }
+            $extra = count($siswaIds) > 5 ? ' ... (+' . (count($siswaIds) - 5) . ' lainnya)' : '';
+            $targetIds = json_encode($siswaIds);
+            $targetLabel = count($siswaIds) . ' Siswa: ' . implode(', ', $names) . $extra;
+        }
+
+        $idPopup = $this->exam_popup->createPopup([
+            'judul' => $judul,
+            'pesan' => $pesan,
+            'tipe' => $tipe,
+            'target_type' => $targetType,
+            'target_ids' => $targetIds,
+            'target_label' => $targetLabel,
+            'created_by' => $createdBy,
+            'created_by_id' => $createdById,
+        ]);
+
+        if ($idPopup > 0) {
+            $this->output_json([
+                'status' => true,
+                'message' => 'Pop-up pesan ujian berhasil dikirim ke siswa!',
+                'id_popup' => $idPopup,
+            ]);
+        } else {
+            $this->output_json(['status' => false, 'message' => 'Gagal menyimpan pop-up pesan ujian.']);
+        }
+    }
+
+    public function toggle_popup_ujian() {
+        $idPopup = (int) $this->input->post('id_popup');
+        $popup = $this->exam_popup->getPopupById($idPopup);
+        if (!$popup) {
+            $this->output_json(['status' => false, 'message' => 'Pop-up tidak ditemukan.']);
+            return;
+        }
+
+        if (!$this->ion_auth->is_admin()) {
+            $user = $this->ion_auth->user()->row();
+            $tp = $this->master->getTahunActive();
+            $smt = $this->master->getSemesterActive();
+            $guru = $this->dashboard->getDataGuruByUserId($user->id, $tp->id_tp, $smt->id_smt);
+            if (!$guru || (int) $popup->created_by_id !== (int) $guru->id_guru) {
+                $this->output_json(['status' => false, 'message' => 'Tidak memiliki izin mengubah pop-up ini.']);
+                return;
+            }
+        }
+
+        $newState = $this->exam_popup->toggleActive($idPopup);
+        $this->output_json([
+            'status' => $newState !== false,
+            'is_active' => $newState,
+        ]);
+    }
+
+    public function hapus_popup_ujian() {
+        $idPopup = (int) $this->input->post('id_popup');
+        $popup = $this->exam_popup->getPopupById($idPopup);
+        if (!$popup) {
+            $this->output_json(['status' => false, 'message' => 'Pop-up tidak ditemukan.']);
+            return;
+        }
+
+        if (!$this->ion_auth->is_admin()) {
+            $user = $this->ion_auth->user()->row();
+            $tp = $this->master->getTahunActive();
+            $smt = $this->master->getSemesterActive();
+            $guru = $this->dashboard->getDataGuruByUserId($user->id, $tp->id_tp, $smt->id_smt);
+            if (!$guru || (int) $popup->created_by_id !== (int) $guru->id_guru) {
+                $this->output_json(['status' => false, 'message' => 'Tidak memiliki izin menghapus pop-up ini.']);
+                return;
+            }
+        }
+
+        $ok = $this->exam_popup->deletePopup($idPopup);
+        $this->output_json(['status' => (bool) $ok]);
     }
 }

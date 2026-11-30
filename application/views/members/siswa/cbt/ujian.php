@@ -1490,4 +1490,154 @@ defined('BASEPATH') or exit('No direct script access allowed');
             nis: '<?= $siswa->nis ?>'
         }));
     }
+
+    // 6. Live Exam Announcement Pop-up Polling
+    var popupQueue = [];
+    var isPopupShowing = false;
+    var popupStorageKey = 'saduci_shown_popups_<?= $siswa->id_siswa ?>';
+    var shownPopupIds = {};
+    try {
+        shownPopupIds = JSON.parse(sessionStorage.getItem(popupStorageKey) || '{}') || {};
+    } catch (e) {
+        shownPopupIds = {};
+    }
+
+    function escapePopupHtml(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;')
+            .replace(/\r?\n/g, '<br>');
+    }
+
+    function playPopupBeep() {
+        try {
+            var AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            var ctx = new AudioCtx();
+            var osc = ctx.createOscillator();
+            var gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = 880;
+            gain.gain.value = 0.08;
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            setTimeout(function () {
+                try {
+                    osc.stop();
+                    if (ctx.close) ctx.close();
+                } catch (e) {}
+            }, 180);
+        } catch (e) {}
+    }
+
+    function markPopupAck(idPopup) {
+        shownPopupIds[idPopup] = true;
+        try {
+            sessionStorage.setItem(popupStorageKey, JSON.stringify(shownPopupIds));
+        } catch (e) {}
+
+        var csrfName = '<?= $this->security->get_csrf_token_name() ?>';
+        var csrfVal = $('#up').find('input[name="' + csrfName + '"]').val() || '<?= $this->security->get_csrf_hash() ?>';
+        var postData = { id_popup: idPopup };
+        postData[csrfName] = csrfVal;
+
+        $.ajax({
+            url: base_url + 'siswa/baca_popup_ujian',
+            method: 'POST',
+            dataType: 'JSON',
+            data: postData
+        });
+    }
+
+    function showNextExamPopup() {
+        if (isPopupShowing || isWarningOpen || isExamFinished || popupQueue.length === 0) {
+            return;
+        }
+        if (typeof swal === 'undefined') {
+            return;
+        }
+
+        var p = popupQueue.shift();
+        if (!p || shownPopupIds[p.id_popup]) {
+            setTimeout(showNextExamPopup, 100);
+            return;
+        }
+
+        isPopupShowing = true;
+        playPopupBeep();
+
+        var iconType = 'info';
+        var btnColor = '#2563eb';
+        if (p.tipe === 'danger') {
+            iconType = 'error';
+            btnColor = '#dc3545';
+        } else if (p.tipe === 'warning') {
+            iconType = 'warning';
+            btnColor = '#f59e0b';
+        }
+
+        var htmlBody = '<div class="text-left" style="font-size: 15px; line-height: 1.55;">' +
+            '<div class="mb-2">' + escapePopupHtml(p.pesan) + '</div>' +
+            '<hr class="my-2">' +
+            '<small class="text-muted">Dari: <b>' + escapePopupHtml(p.created_by || 'Pengawas') + '</b></small>' +
+            '</div>';
+
+        swal.fire({
+            title: escapePopupHtml(p.judul || 'Pengumuman Ujian'),
+            html: htmlBody,
+            icon: iconType,
+            confirmButtonText: 'Saya Mengerti',
+            confirmButtonColor: btnColor,
+            allowOutsideClick: false,
+            allowEscapeKey: false
+        }).then(function () {
+            markPopupAck(p.id_popup);
+            isPopupShowing = false;
+            setTimeout(showNextExamPopup, 250);
+        });
+    }
+
+    function pollExamPopups() {
+        if (isExamFinished) {
+            if (typeof examPopupInterval !== 'undefined' && examPopupInterval) {
+                clearInterval(examPopupInterval);
+                examPopupInterval = null;
+            }
+            return;
+        }
+        if (!navigator.onLine) {
+            return;
+        }
+
+        $.ajax({
+            url: base_url + 'siswa/cek_popup_ujian',
+            method: 'GET',
+            dataType: 'JSON',
+            cache: false,
+            timeout: 6000,
+            success: function (res) {
+                if (!res || !res.status || !Array.isArray(res.popups)) {
+                    return;
+                }
+                res.popups.forEach(function (p) {
+                    if (!p || !p.id_popup) return;
+                    if (shownPopupIds[p.id_popup]) return;
+                    var alreadyQueued = popupQueue.some(function (q) {
+                        return Number(q.id_popup) === Number(p.id_popup);
+                    });
+                    if (!alreadyQueued) {
+                        popupQueue.push(p);
+                    }
+                });
+                showNextExamPopup();
+            }
+        });
+    }
+
+    setTimeout(pollExamPopups, 2000);
+    var examPopupInterval = setInterval(pollExamPopups, 10000);
 </script>

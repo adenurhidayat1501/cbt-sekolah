@@ -2766,4 +2766,64 @@ class Siswa extends CI_Controller
         }
         return $dates;//array('days' =>$days, 'dates'=>$dates);
     }
+
+    public function cek_popup_ujian()
+    {
+        if (!$this->ion_auth->logged_in() || !$this->ion_auth->in_group('siswa')) {
+            $this->output_json(['status' => false, 'popups' => []]);
+            return;
+        }
+
+        $this->load->model('Dashboard_model', 'dashboard');
+        $this->load->model('Cbt_model', 'cbt');
+        $this->load->model('Exam_popup_model', 'exam_popup');
+
+        $tp = $this->dashboard->getTahunActive();
+        $smt = $this->dashboard->getSemesterActive();
+        $user = $this->ion_auth->user()->row();
+        if (!$user || !$tp || !$smt) {
+            $this->output_json(['status' => false, 'popups' => []]);
+            return;
+        }
+
+        $siswa = $this->cbt->getDataSiswa($user->username, $tp->id_tp, $smt->id_smt);
+        if (!$siswa) {
+            $this->output_json(['status' => false, 'popups' => []]);
+            return;
+        }
+
+        $popups = $this->exam_popup->getPendingForSiswa((int) $siswa->id_siswa, (int) ($siswa->id_kelas ?? 0));
+        $this->output_json([
+            'status' => true,
+            'popups' => $popups,
+        ]);
+    }
+
+    public function baca_popup_ujian()
+    {
+        if (!$this->ion_auth->logged_in() || !$this->ion_auth->in_group('siswa')) {
+            $this->output_json(['status' => false]);
+            return;
+        }
+
+        $idPopup = (int) $this->input->post('id_popup');
+        $user = $this->ion_auth->user()->row();
+        if ($idPopup <= 0 || !$user) {
+            $this->output_json(['status' => false]);
+            return;
+        }
+
+        $siswa = $this->db->select('id_siswa')
+            ->where('username', $user->username)
+            ->get('master_siswa')
+            ->row();
+        if (!$siswa) {
+            $this->output_json(['status' => false]);
+            return;
+        }
+
+        $this->load->model('Exam_popup_model', 'exam_popup');
+        $this->exam_popup->markRead($idPopup, (int) $siswa->id_siswa);
+        $this->output_json(['status' => true]);
+    }
 }

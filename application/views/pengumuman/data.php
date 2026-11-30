@@ -141,6 +141,169 @@
                     </div>
                 </div>
                 -->
+                <div class="col-12 mb-4">
+                    <div class="card my-shadow border border-primary">
+                        <div class="card-header bg-light d-flex flex-wrap justify-content-between align-items-center">
+                            <div class="card-title font-weight-bold mb-0">
+                                <i class="fas fa-bullhorn text-primary mr-2"></i>Pop-up Pesan Ujian (Live ke Layar Siswa)
+                            </div>
+                            <span class="badge badge-primary">Real-time saat Ujian</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="row">
+                                <div class="col-lg-5 mb-3 mb-lg-0">
+                                    <?= form_open('', ['id' => 'form-popup-ujian']) ?>
+                                    <div class="form-group mb-2">
+                                        <label class="font-weight-bold mb-1">Target Penerima</label>
+                                        <div class="btn-group btn-group-toggle d-flex" data-toggle="buttons">
+                                            <label class="btn btn-outline-primary btn-sm active flex-fill">
+                                                <input type="radio" name="target_type" value="all" checked> Seluruh Kelas
+                                            </label>
+                                            <label class="btn btn-outline-primary btn-sm flex-fill">
+                                                <input type="radio" name="target_type" value="kelas"> Pilih Kelas
+                                            </label>
+                                            <label class="btn btn-outline-primary btn-sm flex-fill">
+                                                <input type="radio" name="target_type" value="siswa"> Pilih Siswa
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group mb-2 d-none" id="wrap-popup-kelas">
+                                        <label class="font-weight-bold mb-1" for="popup-target-kelas">Pilih Kelas</label>
+                                        <select id="popup-target-kelas" name="target_kelas[]" class="form-control select2-popup" multiple="multiple" data-placeholder="Pilih satu atau beberapa kelas..." style="width: 100%;">
+                                            <?php if (!empty($kelas_by_id)) : ?>
+                                                <?php foreach ($kelas_by_id as $idKelas => $namaKelas) : ?>
+                                                    <option value="<?= (int) $idKelas ?>"><?= htmlspecialchars($namaKelas, ENT_QUOTES, 'UTF-8') ?></option>
+                                                <?php endforeach; ?>
+                                            <?php endif; ?>
+                                        </select>
+                                    </div>
+
+                                    <div class="form-group mb-2 d-none" id="wrap-popup-siswa">
+                                        <label class="font-weight-bold mb-1" for="popup-target-siswa">Pilih Siswa</label>
+                                        <select id="popup-target-siswa" name="target_siswa[]" class="form-control select2-popup" multiple="multiple" data-placeholder="Cari nama / NIS / kelas siswa..." style="width: 100%;">
+                                            <?php if (!empty($siswas)) : ?>
+                                                <?php foreach ($siswas as $s) : ?>
+                                                    <option value="<?= (int) $s->id_siswa ?>">
+                                                        <?= htmlspecialchars($s->nama, ENT_QUOTES, 'UTF-8') ?> (<?= htmlspecialchars($s->nama_kelas ?: '-', ENT_QUOTES, 'UTF-8') ?> &bull; <?= htmlspecialchars($s->nis, ENT_QUOTES, 'UTF-8') ?>)
+                                                    </option>
+                                                <?php endforeach; ?>
+                                            <?php endif; ?>
+                                        </select>
+                                    </div>
+
+                                    <div class="form-row">
+                                        <div class="form-group col-md-7 mb-2">
+                                            <label class="font-weight-bold mb-1" for="popup-judul">Judul Pop-up</label>
+                                            <input type="text" id="popup-judul" name="judul" class="form-control form-control-sm" maxlength="150" placeholder="Pengumuman Ujian">
+                                        </div>
+                                        <div class="form-group col-md-5 mb-2">
+                                            <label class="font-weight-bold mb-1" for="popup-tipe">Tipe Alert</label>
+                                            <select id="popup-tipe" name="tipe" class="form-control form-control-sm">
+                                                <option value="info">Info (Biru)</option>
+                                                <option value="warning">Peringatan (Kuning)</option>
+                                                <option value="danger">Penting (Merah)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group mb-3">
+                                        <label class="font-weight-bold mb-1" for="popup-pesan">Isi Pesan <span class="text-danger">*</span></label>
+                                        <textarea id="popup-pesan" name="pesan" class="form-control" rows="3" placeholder="Tulis pesan yang akan muncul langsung sebagai pop-up di layar siswa saat ujian..." required></textarea>
+                                    </div>
+
+                                    <button type="submit" class="btn btn-primary btn-sm float-right">
+                                        <i class="fas fa-paper-plane mr-1"></i> Kirim Pop-up ke Siswa
+                                    </button>
+                                    <?= form_close(); ?>
+                                </div>
+
+                                <div class="col-lg-7">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="font-weight-bold">Riwayat Pop-up Ujian</span>
+                                        <small class="text-muted">Otomatis muncul maks. 10 detik di layar siswa (masa aktif 24 jam)</small>
+                                    </div>
+                                    <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+                                        <table class="table table-sm table-bordered table-hover mb-0">
+                                            <thead class="thead-light">
+                                            <tr>
+                                                <th>Pesan</th>
+                                                <th width="28%">Target</th>
+                                                <th width="16%" class="text-center">Status</th>
+                                                <th width="14%" class="text-center">Aksi</th>
+                                            </tr>
+                                            </thead>
+                                            <tbody>
+                                            <?php if (!empty($exam_popups)) : ?>
+                                                <?php foreach ($exam_popups as $ep) :
+                                                    $tipeBadge = 'badge-info';
+                                                    if ($ep->tipe === 'warning') $tipeBadge = 'badge-warning';
+                                                    elseif ($ep->tipe === 'danger') $tipeBadge = 'badge-danger';
+
+                                                    $targetBadge = 'badge-primary';
+                                                    $targetText = 'Seluruh Kelas';
+                                                    if ($ep->target_type === 'kelas') {
+                                                        $targetBadge = 'badge-success';
+                                                        $targetText = 'Per Kelas';
+                                                    } elseif ($ep->target_type === 'siswa') {
+                                                        $targetBadge = 'badge-secondary';
+                                                        $targetText = 'Per Siswa';
+                                                    }
+                                                    ?>
+                                                    <tr>
+                                                        <td class="align-middle">
+                                                            <div class="d-flex align-items-center mb-1">
+                                                                <span class="badge <?= $tipeBadge ?> mr-1 text-uppercase"><?= htmlspecialchars($ep->tipe, ENT_QUOTES, 'UTF-8') ?></span>
+                                                                <strong class="text-sm"><?= htmlspecialchars($ep->judul, ENT_QUOTES, 'UTF-8') ?></strong>
+                                                            </div>
+                                                            <div class="text-sm text-dark" style="white-space: pre-line;"><?= htmlspecialchars($ep->pesan, ENT_QUOTES, 'UTF-8') ?></div>
+                                                            <small class="text-muted">
+                                                                Oleh <?= htmlspecialchars($ep->created_by, ENT_QUOTES, 'UTF-8') ?> &bull; <?= date('d/m H:i', strtotime($ep->created_at)) ?>
+                                                            </small>
+                                                        </td>
+                                                        <td class="align-middle text-sm">
+                                                            <span class="badge <?= $targetBadge ?>"><?= $targetText ?></span>
+                                                            <div class="text-muted small mt-1"><?= htmlspecialchars($ep->target_label, ENT_QUOTES, 'UTF-8') ?></div>
+                                                        </td>
+                                                        <td class="align-middle text-center">
+                                                            <?php if ((int) $ep->is_active === 1) : ?>
+                                                                <span class="badge badge-success">Aktif</span>
+                                                            <?php else : ?>
+                                                                <span class="badge badge-secondary">Nonaktif</span>
+                                                            <?php endif; ?>
+                                                            <div class="small text-muted mt-1"><?= (int) $ep->read_count ?> dibaca</div>
+                                                        </td>
+                                                        <td class="align-middle text-center">
+                                                            <div class="btn-group btn-group-sm">
+                                                                <button type="button"
+                                                                        class="btn <?= (int) $ep->is_active === 1 ? 'btn-warning' : 'btn-success' ?>"
+                                                                        title="<?= (int) $ep->is_active === 1 ? 'Nonaktifkan' : 'Aktifkan' ?>"
+                                                                        onclick="togglePopupUjian(<?= (int) $ep->id_popup ?>)">
+                                                                    <i class="fas <?= (int) $ep->is_active === 1 ? 'fa-pause' : 'fa-play' ?>"></i>
+                                                                </button>
+                                                                <button type="button"
+                                                                        class="btn btn-danger"
+                                                                        title="Hapus"
+                                                                        onclick="hapusPopupUjian(<?= (int) $ep->id_popup ?>)">
+                                                                    <i class="fas fa-trash"></i>
+                                                                </button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                <?php endforeach; ?>
+                                            <?php else : ?>
+                                                <tr>
+                                                    <td colspan="4" class="text-center text-muted py-3">Belum ada pop-up pesan ujian yang dikirim.</td>
+                                                </tr>
+                                            <?php endif; ?>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
                 <div class="col-md-12">
                     <div class="card my-shadow">
                         <div class="card-header">
@@ -707,10 +870,137 @@
         });
     }
 
+    function getPopupCsrfData() {
+        var data = {};
+        var $csrf = $('#form-popup-ujian').find('input[type="hidden"]').first();
+        if ($csrf.length && $csrf.attr('name')) {
+            data[$csrf.attr('name')] = $csrf.val();
+        }
+        return data;
+    }
+
+    function togglePopupUjian(id) {
+        var payload = getPopupCsrfData();
+        payload.id_popup = id;
+        $.ajax({
+            url: base_url + "pengumuman/toggle_popup_ujian",
+            type: "POST",
+            dataType: "JSON",
+            data: payload,
+            success: function (res) {
+                if (res && res.status) {
+                    window.location.reload();
+                } else {
+                    showDangerToast((res && res.message) ? res.message : 'Gagal mengubah status pop-up');
+                }
+            },
+            error: function () {
+                showDangerToast('Gagal menghubungi server');
+            }
+        });
+    }
+
+    function hapusPopupUjian(id) {
+        swal.fire({
+            title: "Hapus Pop-up Ujian?",
+            text: "Riwayat pop-up pesan ujian ini akan dihapus.",
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonColor: "#d33",
+            confirmButtonText: "Hapus",
+            cancelButtonText: "Batal"
+        }).then(function (result) {
+            if (!result.value) return;
+            var payload = getPopupCsrfData();
+            payload.id_popup = id;
+            $.ajax({
+                url: base_url + "pengumuman/hapus_popup_ujian",
+                type: "POST",
+                dataType: "JSON",
+                data: payload,
+                success: function (res) {
+                    if (res && res.status) {
+                        window.location.reload();
+                    } else {
+                        showDangerToast((res && res.message) ? res.message : 'Gagal menghapus pop-up');
+                    }
+                },
+                error: function () {
+                    showDangerToast('Gagal menghubungi server');
+                }
+            });
+        });
+    }
+
     $(document).ready(function () {
         $('.editable').attr('contentEditable', true);
         console.log('guru', guru);
         $('.select2').select2();
+        $('.select2-popup').select2({
+            width: '100%'
+        });
+
+        $('input[name="target_type"]').on('change', function () {
+            var val = $(this).val();
+            if (val === 'kelas') {
+                $('#wrap-popup-kelas').removeClass('d-none');
+                $('#wrap-popup-siswa').addClass('d-none');
+            } else if (val === 'siswa') {
+                $('#wrap-popup-kelas').addClass('d-none');
+                $('#wrap-popup-siswa').removeClass('d-none');
+            } else {
+                $('#wrap-popup-kelas').addClass('d-none');
+                $('#wrap-popup-siswa').addClass('d-none');
+            }
+        });
+
+        $('#form-popup-ujian').on('submit', function (e) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+
+            swal.fire({
+                text: "Mengirim pop-up pesan ujian...",
+                button: false,
+                closeOnClickOutside: false,
+                closeOnEsc: false,
+                allowEscapeKey: false,
+                allowOutsideClick: false,
+                onOpen: () => {
+                    swal.showLoading();
+                }
+            });
+
+            $.ajax({
+                url: base_url + "pengumuman/save_popup_ujian",
+                type: "POST",
+                dataType: "JSON",
+                data: $(this).serialize(),
+                success: function (res) {
+                    if (res && res.status) {
+                        swal.fire({
+                            title: "Terkirim!",
+                            text: res.message || "Pop-up pesan ujian berhasil dikirim.",
+                            icon: "success"
+                        }).then(function () {
+                            window.location.reload();
+                        });
+                    } else {
+                        swal.fire({
+                            title: "Gagal",
+                            text: (res && res.message) ? res.message : "Pop-up gagal dikirim.",
+                            icon: "error"
+                        });
+                    }
+                },
+                error: function (xhr) {
+                    swal.fire({
+                        title: "Error",
+                        text: "Terjadi kesalahan saat mengirim pop-up: " + xhr.status,
+                        icon: "error"
+                    });
+                }
+            });
+        });
 
         $('#text-pengumuman').summernote({
             placeholder: 'Tulis Pengumuman',
