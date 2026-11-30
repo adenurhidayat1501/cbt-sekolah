@@ -32,6 +32,16 @@ uploads/*
 /vendor/
 /composer.phar
 
+# Exambro Android App (keep source & assets in Git, ignore heavy build/deps)
+exambro-app/node_modules/
+exambro-app/.expo/
+exambro-app/android/
+exambro-app/ios/
+exambro-app/dist/
+exambro-app/.expo-verify-dist/
+exambro-app/*.apk
+exambro-app/*.aab
+
 # Local Database Dumps & Secrets
 *.sql.gz
 *.sql.tar.gz

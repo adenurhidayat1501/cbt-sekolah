@@ -68,10 +68,16 @@ echo.
 echo [*] Menggunakan repository: %REPO_URL%
 echo [*] Menyiapkan repository lokal...
 
-:: 4. Safety check: pastikan folder inti CodeIgniter (system/) ada
+:: 4. Safety check: pastikan folder inti CodeIgniter (system/) dan aplikasi Exambro (exambro-app/) ada
 if not exist "system\core\CodeIgniter.php" (
     echo [ERROR] Folder 'system\core\CodeIgniter.php' tidak ditemukan!
     echo Push dibatalkan agar tidak menghapus folder 'system/' di GitHub dan VPS.
+    pause
+    exit /b 1
+)
+if not exist "exambro-app\App.js" (
+    echo [ERROR] Folder 'exambro-app\App.js' tidak ditemukan!
+    echo Push dibatalkan agar tidak menghapus aplikasi Exambro Android di GitHub.
     pause
     exit /b 1
 )
