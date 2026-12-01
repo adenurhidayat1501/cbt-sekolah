@@ -876,7 +876,7 @@ export default function App() {
       )}
 
       {/* Overlay Blokir Penuh jika terdeteksi Aplikasi Mengambang / Split-Screen / Freeform */}
-      {!updateRequired && Boolean(floatingBlockReason) && (
+      {!isOutdatedVersion && Boolean(floatingBlockReason) && (
         <View style={styles.floatingBlockOverlay}>
           <View style={styles.floatingBlockCard}>
             <View style={styles.floatingIconBox}>
