@@ -69,6 +69,10 @@ class Auth extends CI_Controller
 			$remember = (bool)$this->input->post('remember');
 			$identity = trim((string) $this->input->post('identity', true));
 			if ($this->ion_auth->login($this->input->post('identity'), $this->input->post('password'), $remember)){
+				$this->session->set_userdata([
+					'login_epoch' => time(),
+					'login_role' => $this->ion_auth->is_admin() ? 'admin' : ($this->ion_auth->in_group('guru') ? 'guru' : 'siswa'),
+				]);
 				if ($this->ion_auth->is_admin() || $this->ion_auth->in_group('guru')) {
 					$this->load->model('Security_model', 'security_log');
 					$this->security_log->logEvent('AUTH', 'LOGIN_SUCCESS', 'low', 'Login berhasil ke dashboard.', [], false);
@@ -261,6 +265,10 @@ class Auth extends CI_Controller
 		$loginSuccess = $this->ion_auth->login($userSiswa->username, $password, true);
 
 		if ($loginSuccess) {
+			$this->session->set_userdata([
+				'login_epoch' => time(),
+				'login_role' => 'siswa',
+			]);
 			$this->load->model('Log_model', 'logging');
 			$namaSiswa = !empty($userSiswa->nama_lengkap) ? $userSiswa->nama_lengkap : $userSiswa->first_name;
 			$this->logging->saveLog(1, 'Login QR Siswa: ' . $namaSiswa);
@@ -303,6 +311,10 @@ class Auth extends CI_Controller
 				if ($userSiswa && !$this->ion_auth->is_max_login_attempts_exceeded($userSiswa->username)) {
 					$loginSuccess = $this->ion_auth->login($userSiswa->username, $password, true);
 					if ($loginSuccess) {
+						$this->session->set_userdata([
+							'login_epoch' => time(),
+							'login_role' => 'siswa',
+						]);
 						$this->load->model('Log_model', 'logging');
 						$this->logging->saveLog(1, 'Login QR Siswa URL Direct: ' . $userSiswa->username);
 						redirect('siswa/cbt');

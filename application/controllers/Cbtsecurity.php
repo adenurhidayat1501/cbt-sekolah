@@ -238,4 +238,37 @@ class Cbtsecurity extends CI_Controller {
                 : 'Gagal membuat tes notifikasi.',
         ]);
     }
+
+    public function force_logout_all() {
+        $scope = ($this->input->post('scope', true) === 'siswa') ? 'siswa' : 'all';
+        $user = $this->ion_auth->user()->row();
+        $adminId = $user ? (int) $user->id : 0;
+        $currentSessId = function_exists('session_id') ? (string) session_id() : '';
+
+        $res = $this->security_log->forceLogout($scope, $adminId, $currentSessId);
+
+        // Pastikan sesi Admin yang menekan tombol tetap aktif dan tidak ikut ter-logout
+        $this->session->set_userdata([
+            'login_epoch' => ((int) $res['epoch']) + 1,
+            'login_role' => 'admin',
+        ]);
+
+        $scopeLabel = $scope === 'siswa' ? 'Seluruh Siswa' : 'Seluruh User (Siswa, Guru & Admin lain)';
+        $this->security_log->logEvent(
+            'SYSTEM',
+            'FORCE_LOGOUT_ALL',
+            'medium',
+            "Admin melakukan Logout Semua untuk target: {$scopeLabel}.",
+            [],
+            false
+        );
+
+        $this->output_json([
+            'status' => true,
+            'message' => $scope === 'siswa'
+                ? 'Berhasil! Seluruh siswa dipaksa logout & harus login ulang pada permintaan berikutnya.'
+                : 'Berhasil! Seluruh user (kecuali sesi Anda saat ini) telah dipaksa logout.',
+            'detail' => $res,
+        ]);
+    }
 }

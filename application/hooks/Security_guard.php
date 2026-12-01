@@ -47,6 +47,60 @@ class Security_guard {
         }
 
         $controller = isset($CI->router) ? strtolower((string) $CI->router->class) : '';
+
+        // 1b. Cek Paksa Logout Massal (Zero-DB Fast Path via force_logout_epoch.json)
+        if ($controller !== 'auth' && isset($CI->ion_auth) && isset($CI->session) && $CI->ion_auth->logged_in()) {
+            $epochFile = APPPATH . 'cache/force_logout_epoch.json';
+            if (is_file($epochFile)) {
+                $epochs = json_decode((string) @file_get_contents($epochFile), true);
+                if (is_array($epochs)) {
+                    $allEpoch = (int) ($epochs['all'] ?? 0);
+                    $siswaEpoch = (int) ($epochs['siswa'] ?? 0);
+                    $maxEpoch = max($allEpoch, $siswaEpoch);
+                    $userEpoch = (int) $CI->session->userdata('login_epoch');
+
+                    if ($maxEpoch > 0 && $userEpoch < $maxEpoch) {
+                        $mustLogout = ($allEpoch > 0 && $userEpoch < $allEpoch);
+                        if (!$mustLogout && $siswaEpoch > 0 && $userEpoch < $siswaEpoch) {
+                            $role = (string) $CI->session->userdata('login_role');
+                            if ($role === 'siswa') {
+                                $mustLogout = true;
+                            } elseif ($role === '') {
+                                if ($CI->ion_auth->in_group('siswa') && !$CI->ion_auth->is_admin()) {
+                                    $mustLogout = true;
+                                } else {
+                                    $CI->session->set_userdata([
+                                        'login_epoch' => $siswaEpoch,
+                                        'login_role' => $CI->ion_auth->is_admin() ? 'admin' : 'guru',
+                                    ]);
+                                }
+                            } else {
+                                $CI->session->set_userdata('login_epoch', $siswaEpoch);
+                            }
+                        }
+
+                        if ($mustLogout) {
+                            $CI->ion_auth->logout();
+                            if ($isAjax) {
+                                if (!headers_sent()) {
+                                    header('HTTP/1.1 401 Unauthorized');
+                                    header('Content-Type: application/json; charset=utf-8');
+                                }
+                                echo json_encode([
+                                    'status' => false,
+                                    'force_logout' => true,
+                                    'message' => 'Sesi Anda telah diakhiri oleh Administrator. Silakan login kembali.',
+                                ]);
+                                exit();
+                            }
+                            header('Location: ' . base_url('auth?forced_logout=1'));
+                            exit();
+                        }
+                    }
+                }
+            }
+        }
+
         if ($controller === 'cbtsecurity') {
             return;
         }

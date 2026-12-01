@@ -11,7 +11,20 @@ defined('BASEPATH') or exit('No direct script access allowed');
                     </h1>
                     <small class="text-muted"><?= htmlspecialchars($subjudul, ENT_QUOTES, 'UTF-8') ?></small>
                 </div>
-                <div class="col-sm-5 text-sm-right mt-2 mt-sm-0">
+                <div class="col-sm-5 text-sm-right mt-2 mt-sm-0 d-flex flex-wrap justify-content-sm-end align-items-center">
+                    <div class="btn-group mr-2 mb-1 mb-sm-0">
+                        <button type="button" id="btn-force-logout-dropdown" class="btn btn-danger btn-sm dropdown-toggle font-weight-bold shadow-sm" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                            <i class="fas fa-sign-out-alt mr-1"></i> Logout Semua
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-right shadow">
+                            <a class="dropdown-item font-weight-bold text-warning" href="#" onclick="triggerForceLogout('siswa'); return false;">
+                                <i class="fas fa-user-graduate mr-1"></i> Logout Semua Siswa
+                            </a>
+                            <a class="dropdown-item font-weight-bold text-danger" href="#" onclick="triggerForceLogout('all'); return false;">
+                                <i class="fas fa-users-slash mr-1"></i> Logout Semua User (Kecuali Saya)
+                            </a>
+                        </div>
+                    </div>
                     <span class="badge badge-light border px-3 py-2">
                         <i class="fas fa-network-wired text-primary mr-1"></i> IP Anda: <b><?= htmlspecialchars($my_ip, ENT_QUOTES, 'UTF-8') ?></b>
                     </span>
@@ -553,6 +566,50 @@ defined('BASEPATH') or exit('No direct script access allowed');
                     showDangerToast((res && res.message) ? res.message : 'Gagal membuka blokir IP');
                 }
             }
+        });
+    }
+
+    function triggerForceLogout(scope) {
+        var isSiswaOnly = scope === 'siswa';
+        var titleTxt = isSiswaOnly ? 'Logout Semua Siswa?' : 'Logout Semua User?';
+        var descTxt = isSiswaOnly
+            ? 'Semua siswa yang sedang login akan otomatis dikeluarkan pada request berikutnya dan wajib login ulang. Guru & Admin tetap aktif.'
+            : 'Seluruh Siswa, Guru, dan Admin lain akan langsung dikeluarkan (hanya sesi Anda saat ini yang tetap login).';
+
+        swal.fire({
+            title: titleTxt,
+            text: descTxt,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            confirmButtonText: 'Ya, Logout Semua!',
+            cancelButtonText: 'Batal'
+        }).then(function (result) {
+            if (!result.value) return;
+            var data = getSecCsrfData();
+            data.scope = scope;
+            swal.fire({
+                text: 'Memproses logout massal...',
+                allowOutsideClick: false,
+                onOpen: function () { swal.showLoading(); }
+            });
+            $.ajax({
+                url: base_url + 'cbtsecurity/force_logout_all',
+                type: 'POST',
+                dataType: 'JSON',
+                data: data,
+                success: function (res) {
+                    if (res && res.status) {
+                        swal.fire('Berhasil', res.message, 'success');
+                        loadSecurityLogs(1);
+                    } else {
+                        swal.fire('Gagal', (res && res.message) ? res.message : 'Gagal menjalankan logout semua.', 'error');
+                    }
+                },
+                error: function () {
+                    swal.fire('Error', 'Terjadi kesalahan koneksi ke server.', 'error');
+                }
+            });
         });
     }
 

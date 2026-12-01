@@ -444,4 +444,87 @@ class Security_model extends CI_Model {
         $this->syncAlertVersionFile();
         return (bool) $ok;
     }
+
+    public function forceLogout($scope = 'all', $excludeUserId = 0, $excludeSessionId = '') {
+        $scope = ($scope === 'siswa') ? 'siswa' : 'all';
+        $excludeUserId = (int) $excludeUserId;
+        $now = time();
+
+        if (!is_dir(APPPATH . 'cache')) {
+            @mkdir(APPPATH . 'cache', 0775, true);
+        }
+
+        $epochFile = APPPATH . 'cache/force_logout_epoch.json';
+        $epochs = ['all' => 0, 'siswa' => 0];
+        if (is_file($epochFile)) {
+            $decoded = json_decode((string) @file_get_contents($epochFile), true);
+            if (is_array($decoded)) {
+                $epochs['all'] = (int) ($decoded['all'] ?? 0);
+                $epochs['siswa'] = (int) ($decoded['siswa'] ?? 0);
+            }
+        }
+
+        $epochs['siswa'] = $now;
+        if ($scope === 'all') {
+            $epochs['all'] = $now;
+        }
+        @file_put_contents($epochFile, json_encode($epochs), LOCK_EX);
+
+        // Hapus token remember-me Ion Auth agar auto-login via cookie ikut mati
+        if ($scope === 'siswa') {
+            $siswaRows = $this->db->select('ug.user_id')
+                ->from('users_groups ug')
+                ->join('groups g', 'g.id = ug.group_id', 'inner')
+                ->where('g.name', 'siswa')
+                ->get()
+                ->result();
+            $ids = array_values(array_unique(array_map(function ($r) {
+                return (int) $r->user_id;
+            }, $siswaRows)));
+            if (!empty($ids)) {
+                foreach (array_chunk($ids, 500) as $chunk) {
+                    $this->db->where_in('id', $chunk)
+                        ->update('users', ['remember_selector' => null, 'remember_code' => null]);
+                }
+            }
+        } else {
+            if ($excludeUserId > 0) {
+                $this->db->where('id !=', $excludeUserId);
+            }
+            $this->db->update('users', ['remember_selector' => null, 'remember_code' => null]);
+        }
+
+        // Bersihkan file sesi fisik jika scope=all dan sess_driver=files
+        $removedFiles = 0;
+        if ($scope === 'all' && config_item('sess_driver') === 'files') {
+            $savePath = (string) (config_item('sess_save_path') ?: session_save_path() ?: sys_get_temp_dir());
+            if (strpos($savePath, ';') !== false) {
+                $parts = explode(';', $savePath);
+                $savePath = trim((string) end($parts));
+            }
+            $prefix = (string) (config_item('sess_cookie_name') ?: 'ci_session');
+            if ($savePath !== '' && is_dir($savePath) && is_readable($savePath)) {
+                $files = @glob(rtrim($savePath, '/\\') . DIRECTORY_SEPARATOR . $prefix . '*');
+                if (is_array($files)) {
+                    foreach ($files as $file) {
+                        if (!is_file($file)) {
+                            continue;
+                        }
+                        if ($excludeSessionId !== '' && strpos(basename($file), $excludeSessionId) !== false) {
+                            continue;
+                        }
+                        if (@unlink($file)) {
+                            $removedFiles++;
+                        }
+                    }
+                }
+            }
+        }
+
+        return [
+            'epoch' => $now,
+            'scope' => $scope,
+            'removed_session_files' => $removedFiles,
+        ];
+    }
 }
