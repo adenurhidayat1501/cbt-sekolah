@@ -306,7 +306,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
                                             <span class="badge badge-success">AKTIF (Zero-DB Idle)</span>
                                         </li>
                                         <li class="list-group-item d-flex justify-content-between align-items-center">
-                                            <span><b>Auto-Block Firewall</b> (Blokir otomatis 60 menit setelah 5x serangan / 15 menit)</span>
+                                            <span><b>Auto-Block Firewall</b> (Blokir otomatis PERMANEN langsung pada serangan pertama sampai dibuka manual oleh Admin)</span>
                                             <span class="badge badge-success">AKTIF</span>
                                         </li>
                                         <li class="list-group-item d-flex justify-content-between align-items-center">
@@ -462,7 +462,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
                         var rowCls = (Number(r.is_read) === 0 && (r.severity === 'high' || r.severity === 'critical')) ? 'table-danger' : '';
                         var actor = r.actor_name ? (escSec(r.actor_name) + (r.username ? '<br><small class="text-muted">' + escSec(r.username) + ' &bull; ' + escSec(r.actor_role) + '</small>' : '')) : ('<span class="text-muted">' + escSec(r.username || r.actor_role || 'Guest') + '</span>');
 
-                        var canBlock = r.ip_address && r.ip_address !== '127.0.0.1' && r.ip_address !== '::1';
+                        var canBlock = r.ip_address && r.ip_address !== '127.0.0.1' && r.ip_address !== '::1' && r.category !== 'SYSTEM' && r.actor_role !== 'Admin';
                         var blockBtn = canBlock
                             ? '<button type="button" class="btn btn-outline-danger btn-xs" onclick="quickBlockIp(\'' + escSec(r.ip_address) + '\', \'' + escSec(r.event_type) + '\')"><i class="fas fa-ban"></i> Blokir</button>'
                             : '<span class="text-muted small">-</span>';

@@ -177,17 +177,21 @@ class Security_guard {
 
     private function handleAttackDetected($CI, $ip, $eventType, $detail, $isAjax) {
         try {
+            $isAdmin = isset($CI->ion_auth) && $CI->ion_auth->logged_in() && $CI->ion_auth->is_admin();
             if (isset($CI->load)) {
                 $CI->load->model('Security_model', 'security_log');
+                if (!$isAdmin && $ip !== '' && $ip !== '127.0.0.1' && $ip !== '::1') {
+                    $CI->security_log->blockIp($ip, 'Auto-block permanen: ' . $eventType, 'Auto-WAF', 0);
+                    $detail .= ' [IP OTOMATIS DIBLOKIR PERMANEN]';
+                }
                 $CI->security_log->logEvent('HACK', $eventType, 'critical', $detail, [], true);
-                $CI->security_log->recordStrikeAndMaybeBlock($ip, 'Auto-block: ' . $eventType, 5, 900, 60);
             }
         } catch (Throwable $e) {
             // Tetap blokir meskipun logging gagal
         }
 
         $this->sendBlockResponse(
-            'Permintaan diblokir oleh sistem keamanan SADUCI CBT (' . $eventType . '). Insiden ini telah dicatat dan dilaporkan ke Administrator.',
+            'Permintaan diblokir dan IP Anda diblokir permanen oleh sistem keamanan SADUCI CBT (' . $eventType . ').',
             $isAjax
         );
     }

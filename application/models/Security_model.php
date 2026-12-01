@@ -128,8 +128,9 @@ class Security_model extends CI_Model {
             $actorName = isset($actor['actor_name']) ? (string) $actor['actor_name'] : '';
             $actorRole = isset($actor['actor_role']) ? (string) $actor['actor_role'] : '';
 
-            if ($username === '' && isset($this->ion_auth) && $this->ion_auth->logged_in()) {
-                $u = $this->ion_auth->user()->row();
+            $CI = &get_instance();
+            if ($username === '' && $CI && isset($CI->ion_auth) && $CI->ion_auth->logged_in()) {
+                $u = $CI->ion_auth->user()->row();
                 if ($u) {
                     $username = (string) ($u->username ?? '');
                     if ($actorName === '') {
@@ -138,11 +139,11 @@ class Security_model extends CI_Model {
                     }
                 }
                 if ($actorRole === '') {
-                    if ($this->ion_auth->is_admin()) {
+                    if ($CI->ion_auth->is_admin()) {
                         $actorRole = 'Admin';
-                    } elseif ($this->ion_auth->in_group('guru')) {
+                    } elseif ($CI->ion_auth->in_group('guru')) {
                         $actorRole = 'Guru';
-                    } elseif ($this->ion_auth->in_group('siswa')) {
+                    } elseif ($CI->ion_auth->in_group('siswa')) {
                         $actorRole = 'Siswa';
                     }
                 }
