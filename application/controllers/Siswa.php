@@ -1755,6 +1755,24 @@ class Siswa extends CI_Controller
                 $this->output_json(['status' => false, 'message' => 'Akses ditolak: sesi siswa tidak valid']);
                 return;
             }
+            $postedSiswa = (int) $this->input->post('siswa', true);
+            if ($postedSiswa > 0 && $postedSiswa !== (int) $cur_siswa->id_siswa) {
+                $this->load->model('Security_model', 'security_log');
+                $this->security_log->logEvent(
+                    'HACK',
+                    'TAMPER_ANSWER',
+                    'critical',
+                    "Manipulasi ID siswa saat simpan jawaban (akun {$cur_siswa->id_siswa}/{$cur_siswa->nama} mencoba mengirim ID siswa {$postedSiswa}, jadwal {$id_jadwal}).",
+                    [
+                        'username' => $cur_siswa->nis ?? $cur_siswa->username ?? '',
+                        'actor_name' => $cur_siswa->nama ?? '',
+                        'actor_role' => 'Siswa',
+                    ],
+                    true
+                );
+                $this->output_json(['status' => false, 'message' => 'Aksi manipulasi data terdeteksi dan dilaporkan ke Administrator!']);
+                return;
+            }
             $id_siswa = $cur_siswa->id_siswa;
         }
 
@@ -1894,6 +1912,24 @@ class Siswa extends CI_Controller
         } else {
             if (!$cur_siswa) {
                 $this->output_json(['status' => false, 'message' => 'Akses ditolak: sesi siswa tidak valid']);
+                return;
+            }
+            $postedSiswa = (int) $this->input->post('siswa', true);
+            if ($postedSiswa > 0 && $postedSiswa !== (int) $cur_siswa->id_siswa) {
+                $this->load->model('Security_model', 'security_log');
+                $this->security_log->logEvent(
+                    'HACK',
+                    'TAMPER_ANSWER',
+                    'critical',
+                    "Manipulasi ID siswa saat simpan jawaban (akun {$cur_siswa->id_siswa}/{$cur_siswa->nama} mencoba mengirim ID siswa {$postedSiswa}, jadwal {$id_jadwal}).",
+                    [
+                        'username' => $cur_siswa->nis ?? $cur_siswa->username ?? '',
+                        'actor_name' => $cur_siswa->nama ?? '',
+                        'actor_role' => 'Siswa',
+                    ],
+                    true
+                );
+                $this->output_json(['status' => false, 'message' => 'Aksi manipulasi data terdeteksi dan dilaporkan ke Administrator!']);
                 return;
             }
             $id_siswa = $cur_siswa->id_siswa;
@@ -2838,6 +2874,80 @@ class Siswa extends CI_Controller
 
         $this->load->model('Exam_popup_model', 'exam_popup');
         $this->exam_popup->markRead($idPopup, (int) $siswa->id_siswa);
+        $this->output_json(['status' => true]);
+    }
+
+    public function report_cheat()
+    {
+        if (!$this->ion_auth->logged_in() || !$this->ion_auth->in_group('siswa')) {
+            $this->output_json(['status' => false]);
+            return;
+        }
+
+        $user = $this->ion_auth->user()->row();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+        if (!$user) {
+            $this->output_json(['status' => false]);
+            return;
+        }
+
+        $eventType = strtoupper(trim((string) $this->input->post('event_type', true)));
+        $allowedEvents = ['TAB_SWITCH', 'TAB_SWITCH_LOCK', 'DEVTOOLS_OPEN', 'COPY_PASTE', 'SHORTCUT_BLOCKED', 'SPLIT_SCREEN', 'RIGHT_CLICK'];
+        if (!in_array($eventType, $allowedEvents, true)) {
+            $this->output_json(['status' => false]);
+            return;
+        }
+
+        // Rate limit 5 detik per siswa + event agar DB tetap ringan
+        $rlFile = APPPATH . 'cache/sec_cheat_rl_' . md5($user->username . '|' . $eventType) . '.txt';
+        if (is_file($rlFile)) {
+            $last = (int) @file_get_contents($rlFile);
+            if ($last > 0 && (time() - $last) < 5) {
+                $this->output_json(['status' => true, 'throttled' => true]);
+                return;
+            }
+        }
+        @file_put_contents($rlFile, (string) time(), LOCK_EX);
+
+        $detail = trim((string) $this->input->post('detail', true));
+        $idJadwal = (int) $this->input->post('id_jadwal', true);
+
+        $siswa = $this->db->select('id_siswa, nis, nama')
+            ->where('username', $user->username)
+            ->get('master_siswa')
+            ->row();
+
+        $severityMap = [
+            'TAB_SWITCH_LOCK' => 'critical',
+            'DEVTOOLS_OPEN'   => 'critical',
+            'SPLIT_SCREEN'    => 'high',
+            'TAB_SWITCH'      => 'medium',
+            'COPY_PASTE'      => 'medium',
+            'SHORTCUT_BLOCKED'=> 'low',
+            'RIGHT_CLICK'     => 'low',
+        ];
+        $severity = $severityMap[$eventType] ?? 'medium';
+        $notifyAdmin = in_array($severity, ['high', 'critical'], true);
+
+        $actorLabel = $siswa ? ($siswa->nama . ' (NIS: ' . $siswa->nis . ')') : $user->username;
+        $fullDetail = ($detail !== '' ? $detail : $eventType) . ($idJadwal > 0 ? " [Jadwal #{$idJadwal}]" : '') . " - {$actorLabel}";
+
+        $this->load->model('Security_model', 'security_log');
+        $this->security_log->logEvent(
+            'CHEAT',
+            $eventType,
+            $severity,
+            $fullDetail,
+            [
+                'username' => $user->username,
+                'actor_name' => $siswa ? $siswa->nama : $user->username,
+                'actor_role' => 'Siswa',
+            ],
+            $notifyAdmin
+        );
+
         $this->output_json(['status' => true]);
     }
 }

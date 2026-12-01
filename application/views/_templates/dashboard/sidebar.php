@@ -110,6 +110,7 @@
                         {'name': 'Live Monitor Ujian', 'link':"cbtlive", 'icon': 'fas fa-satellite-dish text-danger', 'badge': 'LIVE'},
                         {'name': 'Bukti Foto Ujian', 'link':"cbtfoto", 'icon': 'fas fa-camera text-info', 'badge': 'FOTO'},
                         {'name': 'WhatsApp Bot & Notif', 'link':"cbtwa", 'icon': 'fab fa-whatsapp text-success', 'badge': 'WA'},
+                        {'name': 'Keamanan & Log', 'link':"cbtsecurity", 'icon': 'fas fa-shield-alt text-danger', 'badge': 'SEC'},
                         {'name': 'Hasil Ujian', 'link':"cbtnilai", 'icon': 'fa fa-file-alt'},
                         {'name': 'Analisis Soal', 'link':"cbtanalisis", 'icon': 'fa fa-chart-line'},
                         {'name': 'Rekap Nilai', 'link':"cbtrekap", 'icon': 'fas fa-trophy'},

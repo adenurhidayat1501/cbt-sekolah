@@ -67,9 +67,57 @@ class Auth extends CI_Controller
 
 		if ($this->form_validation->run() === TRUE)	{
 			$remember = (bool)$this->input->post('remember');
+			$identity = trim((string) $this->input->post('identity', true));
 			if ($this->ion_auth->login($this->input->post('identity'), $this->input->post('password'), $remember)){
+				if ($this->ion_auth->is_admin() || $this->ion_auth->in_group('guru')) {
+					$this->load->model('Security_model', 'security_log');
+					$this->security_log->logEvent('AUTH', 'LOGIN_SUCCESS', 'low', 'Login berhasil ke dashboard.', [], false);
+				}
 				$this->cek_akses();
 			}else {
+                $this->load->model('Security_model', 'security_log');
+                $ip = (string) $this->input->ip_address();
+                $failFile = APPPATH . 'cache/sec_login_fail_' . md5($ip) . '.json';
+                $fails = [];
+                if (is_file($failFile)) {
+                    $decoded = json_decode((string) @file_get_contents($failFile), true);
+                    if (is_array($decoded)) {
+                        $fails = $decoded;
+                    }
+                }
+                $cutoff = time() - 600;
+                $fails = array_values(array_filter($fails, function ($ts) use ($cutoff) {
+                    return (int) $ts >= $cutoff;
+                }));
+                $fails[] = time();
+                @file_put_contents($failFile, json_encode($fails), LOCK_EX);
+                $failCount = count($fails);
+
+                $isBrute = $this->ion_auth->is_max_login_attempts_exceeded($identity) || $failCount >= 5;
+                if ($isBrute) {
+                    $this->security_log->logEvent(
+                        'HACK',
+                        'BRUTE_FORCE',
+                        'high',
+                        "Percobaan login gagal berulang untuk username '{$identity}' ({$failCount}x dari IP ini dalam 10 menit).",
+                        ['username' => $identity, 'actor_role' => 'Guest'],
+                        true
+                    );
+                    if ($failCount >= 10 && $ip !== '127.0.0.1' && $ip !== '::1') {
+                        $this->security_log->blockIp($ip, "Auto-block: Brute force login ({$failCount}x gagal)", 'Auto-AuthGuard', 30);
+                        @unlink($failFile);
+                    }
+                } else {
+                    $this->security_log->logEvent(
+                        'AUTH',
+                        'LOGIN_FAIL',
+                        'low',
+                        "Login gagal untuk username '{$identity}' (ke-{$failCount}).",
+                        ['username' => $identity, 'actor_role' => 'Guest'],
+                        false
+                    );
+                }
+
                 if ($this->ion_auth->is_max_login_attempts_exceeded($this->input->post('identity'))) {
                     $data = [
                         'status' => false,

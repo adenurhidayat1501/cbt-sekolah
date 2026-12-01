@@ -11,9 +11,18 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 |	https://codeigniter.com/user_guide/general/hooks.html
 |
 */
-$hook['post_controller'] = array(       // post_controller menunjukan eksekusi hooks                                                                                    setelah pengontrolan selesai
-    'class'    => 'Db_log',         // Nama Class
-    'function' => 'logQueries',     // Nama method yang di eksekusi dari class
-    'filename' => 'Db_log.php',     // Nama File Hook
-    'filepath' => 'hooks'           // nama folder tempat file hook disimpan
+$hook['post_controller_constructor'] = array(
+    'class'    => 'Security_guard',
+    'function' => 'inspect',
+    'filename' => 'Security_guard.php',
+    'filepath' => 'hooks'
 );
+
+/* Dinonaktifkan agar tidak membebani I/O saat ujian massal:
+$hook['post_controller'] = array(
+    'class'    => 'Db_log',
+    'function' => 'logQueries',
+    'filename' => 'Db_log.php',
+    'filepath' => 'hooks'
+);
+*/

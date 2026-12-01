@@ -219,9 +219,175 @@
 			</a>
 		</li>
 		-->
+        <?php if ($this->ion_auth->is_admin()) : ?>
+        <li class="nav-item dropdown mr-2" id="sec-alert-nav">
+            <a class="nav-link" data-toggle="dropdown" href="#" title="Notifikasi Keamanan & Anti-Hack">
+                <i class="fas fa-shield-alt text-danger"></i>
+                <span class="badge badge-danger navbar-badge d-none" id="sec-alert-badge">0</span>
+            </a>
+            <div class="dropdown-menu dropdown-menu-lg dropdown-menu-right shadow" style="min-width: 310px;">
+                <span class="dropdown-header d-flex justify-content-between align-items-center">
+                    <span><b>Peringatan Keamanan</b></span>
+                    <a href="#" id="btn-sec-bell-readall" class="small text-primary">Tandai Dibaca</a>
+                </span>
+                <div class="dropdown-divider"></div>
+                <div id="sec-alert-list" style="max-height: 280px; overflow-y: auto;">
+                    <span class="dropdown-item text-muted text-sm text-center py-3">Belum ada peringatan baru</span>
+                </div>
+                <div class="dropdown-divider"></div>
+                <a href="<?= base_url('cbtsecurity') ?>" class="dropdown-item dropdown-footer font-weight-bold text-danger">
+                    <i class="fas fa-shield-alt mr-1"></i> Buka Pusat Keamanan &amp; Log
+                </a>
+            </div>
+        </li>
+        <?php endif; ?>
         <li class="nav-item d-flex align-items-center">
             <div id="live-clock" class="badge badge-light border px-3 py-2 text-primary font-weight-bold shadow-sm" style="font-size: 13px; border-radius: 9999px;"></div>
         </li>
     </ul>
 
 </nav>
+<?php if ($this->ion_auth->is_admin()) : ?>
+<script>
+    var lastSecAlertVer = '';
+    var lastSecAlertMaxId = 0;
+
+    function escBellHtml(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function playSecAlertChime() {
+        try {
+            var AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            var ctx = new AudioCtx();
+            var osc = ctx.createOscillator();
+            var gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.value = 920;
+            gain.gain.value = 0.06;
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            setTimeout(function () {
+                try {
+                    osc.stop();
+                    if (ctx.close) ctx.close();
+                } catch (e) {}
+            }, 220);
+        } catch (e) {}
+    }
+
+    function renderSecBellDropdown(unreadCount, alerts) {
+        var $badge = $('#sec-alert-badge');
+        var $list = $('#sec-alert-list');
+        if (unreadCount > 0) {
+            $badge.text(unreadCount > 99 ? '99+' : unreadCount).removeClass('d-none');
+        } else {
+            $badge.text('0').addClass('d-none');
+        }
+
+        if (!Array.isArray(alerts) || alerts.length === 0) {
+            $list.html('<span class="dropdown-item text-muted text-sm text-center py-3">Tidak ada peringatan baru</span>');
+            return;
+        }
+
+        var html = '';
+        alerts.forEach(function (a) {
+            var iconCls = a.category === 'HACK' ? 'fas fa-user-secret text-danger' : 'fas fa-exclamation-triangle text-warning';
+            var actor = a.actor_name || a.username || a.ip_address || 'Guest';
+            html += '<a href="' + base_url + 'cbtsecurity" class="dropdown-item text-wrap py-2 border-bottom">' +
+                '<div class="d-flex justify-content-between align-items-center">' +
+                '<span class="text-sm font-weight-bold"><i class="' + iconCls + ' mr-1"></i> ' + escBellHtml(a.event_type) + '</span>' +
+                '<small class="text-muted">' + escBellHtml((a.created_at || '').slice(11, 16)) + '</small>' +
+                '</div>' +
+                '<div class="small text-dark">' + escBellHtml(actor) + ' (' + escBellHtml(a.ip_address) + ')</div>' +
+                '</a>';
+        });
+        $list.html(html);
+    }
+
+    function fetchSecBellAlerts(showToastOnNew) {
+        $.ajax({
+            url: base_url + 'cbtsecurity/unread_alerts',
+            type: 'GET',
+            dataType: 'JSON',
+            cache: false,
+            success: function (res) {
+                if (!res || !res.status) return;
+                var cnt = parseInt(res.unread_count || 0, 10);
+                var alerts = res.alerts || [];
+                renderSecBellDropdown(cnt, alerts);
+
+                var latest = alerts.length > 0 ? alerts[0] : null;
+                var latestId = latest ? parseInt(latest.id_log || 0, 10) : 0;
+                if (showToastOnNew && latestId > lastSecAlertMaxId && cnt > 0) {
+                    playSecAlertChime();
+                    if (typeof toastr !== 'undefined') {
+                        toastr.error(
+                            escBellHtml(latest.event_type + ': ' + (latest.detail || latest.ip_address)).slice(0, 140),
+                            'Peringatan Keamanan (' + escBellHtml(latest.category) + ')'
+                        );
+                    }
+                }
+                if (latestId > lastSecAlertMaxId) {
+                    lastSecAlertMaxId = latestId;
+                }
+            }
+        });
+    }
+
+    function checkSecurityBellAlerts(forceFetch) {
+        $.ajax({
+            url: base_url + 'uploads/temp/sec_alert_ver.txt',
+            type: 'GET',
+            dataType: 'text',
+            cache: false,
+            timeout: 4000,
+            success: function (raw) {
+                var ver = String(raw == null ? '' : raw).trim();
+                var cnt = parseInt((ver.split(':')[0] || '0'), 10);
+                var maxId = parseInt((ver.split(':')[1] || '0'), 10);
+
+                if (forceFetch || ver !== lastSecAlertVer) {
+                    var hadPrev = lastSecAlertVer !== '';
+                    lastSecAlertVer = ver;
+                    if (cnt > 0) {
+                        fetchSecBellAlerts(hadPrev && maxId > lastSecAlertMaxId);
+                    } else {
+                        renderSecBellDropdown(0, []);
+                    }
+                }
+            }
+        });
+    }
+
+    $(document).ready(function () {
+        setTimeout(function () { checkSecurityBellAlerts(true); }, 1200);
+        setInterval(function () { checkSecurityBellAlerts(false); }, 25000);
+
+        $('#btn-sec-bell-readall').on('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            var payload = {};
+            payload['<?= $this->security->get_csrf_token_name() ?>'] = '<?= $this->security->get_csrf_hash() ?>';
+            $.ajax({
+                url: base_url + 'cbtsecurity/mark_read',
+                type: 'POST',
+                dataType: 'JSON',
+                data: payload,
+                success: function (res) {
+                    if (res && res.status) {
+                        lastSecAlertVer = '0:0';
+                        renderSecBellDropdown(0, []);
+                    }
+                }
+            });
+        });
+    });
+</script>
+<?php endif; ?>

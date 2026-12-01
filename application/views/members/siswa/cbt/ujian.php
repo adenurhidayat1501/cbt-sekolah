@@ -1255,9 +1255,62 @@ defined('BASEPATH') or exit('No direct script access allowed');
     }
     initWatermark();
 
-    // 2. Anti-Cheat: Screen Shield (Disable context menu, copy, paste, inspect, print)
+    // 2. Anti-Cheat: Screen Shield (Disable context menu, copy, paste, inspect, print, split-screen, DevTools)
+    var lastCheatReportAt = {};
+    function reportCheatToServer(eventType, detail) {
+        if (isExamFinished || !navigator.onLine) return;
+        var now = Date.now();
+        if (lastCheatReportAt[eventType] && (now - lastCheatReportAt[eventType]) < 5000) {
+            return;
+        }
+        lastCheatReportAt[eventType] = now;
+
+        var csrfName = '<?= $this->security->get_csrf_token_name() ?>';
+        var csrfVal = $('#up').find('input[name="' + csrfName + '"]').val() || '<?= $this->security->get_csrf_hash() ?>';
+        var payload = {
+            event_type: eventType,
+            detail: detail || eventType,
+            id_jadwal: '<?= $jadwal->id_jadwal ?>'
+        };
+        payload[csrfName] = csrfVal;
+
+        $.ajax({
+            url: base_url + 'siswa/report_cheat',
+            method: 'POST',
+            dataType: 'JSON',
+            data: payload
+        });
+    }
+
     document.addEventListener('contextmenu', function (e) {
         e.preventDefault();
+        reportCheatToServer('RIGHT_CLICK', 'Percobaan klik kanan saat ujian');
+        return false;
+    });
+
+    ['copy', 'cut', 'dragstart'].forEach(function (evtName) {
+        document.addEventListener(evtName, function (e) {
+            var tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+            e.preventDefault();
+            reportCheatToServer('COPY_PASTE', 'Percobaan ' + evtName + ' konten soal ujian');
+            return false;
+        });
+    });
+
+    document.addEventListener('paste', function (e) {
+        e.preventDefault();
+        reportCheatToServer('COPY_PASTE', 'Percobaan paste teks ke halaman ujian');
+        if (typeof swal !== 'undefined') {
+            swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: 'warning',
+                title: 'Fitur Paste dinonaktifkan saat ujian!',
+                showConfirmButton: false,
+                timer: 2000
+            });
+        }
         return false;
     });
 
@@ -1270,6 +1323,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
         ) {
             e.preventDefault();
             e.stopPropagation();
+            reportCheatToServer('SHORTCUT_BLOCKED', 'Pintasan keyboard diblokir (keyCode: ' + e.keyCode + ')');
             if (typeof swal !== 'undefined') {
                 swal.fire({
                     toast: true,
@@ -1281,6 +1335,52 @@ defined('BASEPATH') or exit('No direct script access allowed');
                 });
             }
             return false;
+        }
+    });
+
+    // Deteksi DevTools pada PC/Laptop
+    if (window.screen && window.screen.width >= 900) {
+        setInterval(function () {
+            if (isExamFinished) return;
+            var wDiff = (window.outerWidth || 0) - (window.innerWidth || 0);
+            var hDiff = (window.outerHeight || 0) - (window.innerHeight || 0);
+            if (wDiff > 180 || hDiff > 180) {
+                reportCheatToServer('DEVTOOLS_OPEN', 'Terindikasi membuka Developer Tools (Inspect Element) saat ujian');
+                if (typeof swal !== 'undefined' && !isWarningOpen) {
+                    swal.fire({
+                        toast: true,
+                        position: 'top-end',
+                        icon: 'error',
+                        title: 'Inspect Element / DevTools terdeteksi & dilaporkan ke Admin!',
+                        showConfirmButton: false,
+                        timer: 3000
+                    });
+                }
+            }
+        }, 6000);
+    }
+
+    // Deteksi Split Screen / Floating Window pada layar
+    var initWinW = window.innerWidth || 0;
+    var initWinH = window.innerHeight || 0;
+    window.addEventListener('resize', function () {
+        if (isExamFinished || initWinW <= 0 || initWinH <= 0) return;
+        var activeTag = document.activeElement && document.activeElement.tagName ? document.activeElement.tagName.toUpperCase() : '';
+        var isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+        var wRatio = window.innerWidth / initWinW;
+        var hRatio = window.innerHeight / initWinH;
+        if (wRatio < 0.65 || (!isTyping && hRatio < 0.55)) {
+            reportCheatToServer('SPLIT_SCREEN', 'Layar diperkecil drastis / indikasi Split-Screen (' + window.innerWidth + 'x' + window.innerHeight + ')');
+            if (typeof swal !== 'undefined') {
+                swal.fire({
+                    toast: true,
+                    position: 'top-end',
+                    icon: 'warning',
+                    title: 'Split-screen / jendela mengambang tidak diperbolehkan!',
+                    showConfirmButton: false,
+                    timer: 2500
+                });
+            }
         }
     });
 
@@ -1298,6 +1398,12 @@ defined('BASEPATH') or exit('No direct script access allowed');
 
         tabViolations++;
         sessionStorage.setItem(examJadwalKey, tabViolations);
+
+        if (tabViolations < MAX_TAB_VIOLATIONS) {
+            reportCheatToServer('TAB_SWITCH', 'Meninggalkan layar ujian ke-' + tabViolations + ' dari ' + MAX_TAB_VIOLATIONS);
+        } else {
+            reportCheatToServer('TAB_SWITCH_LOCK', 'Mencapai batas pelanggaran pindah layar (' + tabViolations + 'x) - Ujian Terkunci');
+        }
 
         // Notifikasi ke Native Exambro App jika berjalan di dalam container mobile
         if (window.ReactNativeWebView) {
