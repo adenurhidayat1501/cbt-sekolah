@@ -1601,18 +1601,13 @@ defined('BASEPATH') or exit('No direct script access allowed');
         });
     }
 
-    function pollExamPopups() {
-        if (isExamFinished) {
-            if (typeof examPopupInterval !== 'undefined' && examPopupInterval) {
-                clearInterval(examPopupInterval);
-                examPopupInterval = null;
-            }
-            return;
-        }
-        if (!navigator.onLine) {
-            return;
-        }
+    var lastCheckedPopupVer = '0';
+    var popupFetchTimer = null;
 
+    function fetchExamPopupsFromPhp(ver) {
+        if (isExamFinished || !navigator.onLine) {
+            return;
+        }
         $.ajax({
             url: base_url + 'siswa/cek_popup_ujian',
             method: 'GET',
@@ -1620,6 +1615,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
             cache: false,
             timeout: 6000,
             success: function (res) {
+                lastCheckedPopupVer = ver;
                 if (!res || !res.status || !Array.isArray(res.popups)) {
                     return;
                 }
@@ -1638,6 +1634,48 @@ defined('BASEPATH') or exit('No direct script access allowed');
         });
     }
 
-    setTimeout(pollExamPopups, 2000);
-    var examPopupInterval = setInterval(pollExamPopups, 10000);
+    function pollExamPopups() {
+        if (isExamFinished) {
+            if (typeof examPopupInterval !== 'undefined' && examPopupInterval) {
+                clearInterval(examPopupInterval);
+                examPopupInterval = null;
+            }
+            if (popupFetchTimer) {
+                clearTimeout(popupFetchTimer);
+                popupFetchTimer = null;
+            }
+            return;
+        }
+        if (!navigator.onLine) {
+            return;
+        }
+
+        $.ajax({
+            url: base_url + 'uploads/temp/exam_popup_ver.txt',
+            method: 'GET',
+            dataType: 'text',
+            cache: false,
+            timeout: 4000,
+            success: function (rawVer) {
+                var ver = String(rawVer == null ? '' : rawVer).trim();
+                if (!ver || ver === '0' || ver === lastCheckedPopupVer) {
+                    return;
+                }
+                if (popupFetchTimer) {
+                    clearTimeout(popupFetchTimer);
+                    popupFetchTimer = null;
+                }
+                var jitterMs = Math.floor(Math.random() * 4000);
+                popupFetchTimer = setTimeout(function () {
+                    popupFetchTimer = null;
+                    fetchExamPopupsFromPhp(ver);
+                }, jitterMs);
+            }
+        });
+    }
+
+    var popupInitDelayMs = 2000 + Math.floor(Math.random() * 3000);
+    var popupPollIntervalMs = 20000 + Math.floor(Math.random() * 5000);
+    setTimeout(pollExamPopups, popupInitDelayMs);
+    var examPopupInterval = setInterval(pollExamPopups, popupPollIntervalMs);
 </script>

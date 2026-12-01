@@ -24,8 +24,6 @@ class Exambro extends CI_Controller {
             exit();
         }
 
-        $this->load->model('Dashboard_model', 'dashboard');
-        $this->load->model('Cbt_model', 'cbt');
         $this->load->model('Exambro_model', 'exambro');
     }
 
@@ -40,6 +38,11 @@ class Exambro extends CI_Controller {
      * GET /exambro/info
      */
     public function info() {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+        $this->load->model('Dashboard_model', 'dashboard');
+
         $tp = $this->dashboard->getTahunActive();
         $smt = $this->dashboard->getSemesterActive();
         $setting = $this->dashboard->getSetting();
@@ -84,6 +87,10 @@ class Exambro extends CI_Controller {
      * Payload: { code, id_jadwal, id_siswa }
      */
     public function verify_exit() {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+
         $input = json_decode($this->input->raw_input_stream, true);
         if (!$input) {
             $input = $this->input->post();
@@ -167,6 +174,10 @@ class Exambro extends CI_Controller {
      * POST /exambro/heartbeat
      */
     public function heartbeat() {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+
         $input = json_decode($this->input->raw_input_stream, true);
         if (!$input) {
             $input = $this->input->post();
@@ -201,14 +212,14 @@ class Exambro extends CI_Controller {
 
         if (!empty($id_siswa) && !empty($id_jadwal)) {
             $logKey = $id_siswa . '0' . $id_jadwal . '1';
-            $existingLog = $this->db->where('id_log', $logKey)->get('log_ujian')->row();
+            $existingLog = $this->db->select('log_desc')->where('id_log', $logKey)->get('log_ujian')->row();
 
             $statusText = "Exambro v{$app_version} [Dev: {$clean_device} | OS: {$clean_os}] [Pin: {$pinLabel}] [Bat: {$battery_level}% ({$is_charging}) | Net: {$network_type}]";
             if ($violation_count > 0) {
                 $statusText .= " [Pindah Layar/Switch: {$violation_count}x]";
             }
 
-            if ($existingLog) {
+            if ($existingLog && $existingLog->log_desc !== $statusText) {
                 $this->db->set('log_desc', $statusText);
                 $this->db->where('id_log', $logKey);
                 $this->db->update('log_ujian');
@@ -247,6 +258,10 @@ class Exambro extends CI_Controller {
      * Payload JSON: { id_siswa, id_jadwal, image_base64, reason }
      */
     public function upload_snapshot() {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+
         $ex = $this->exambro->getSetting();
         if (empty($ex->snapshot_enabled)) {
             $this->output_json(['status' => false, 'message' => 'Fitur snapshot sedang dinonaktifkan pengawas.']);

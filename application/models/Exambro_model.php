@@ -14,6 +14,11 @@ class Exambro_model extends CI_Model {
     }
 
     private function initTables() {
+        $flagFile = APPPATH . 'cache/.exambro_schema_v2.ok';
+        if (is_file($flagFile)) {
+            return;
+        }
+
         if (!$this->db->table_exists('cbt_exambro_setting')) {
             $sql = "CREATE TABLE IF NOT EXISTS `cbt_exambro_setting` (
                 `id_setting` int(11) NOT NULL AUTO_INCREMENT,
@@ -96,9 +101,22 @@ class Exambro_model extends CI_Model {
                 @$this->db->query("ALTER TABLE `cbt_exambro_setting` ADD COLUMN `daily_code_prefix` varchar(20) NOT NULL DEFAULT 'SDC'");
             }
         }
+
+        @file_put_contents($flagFile, date('Y-m-d H:i:s'));
     }
 
-    public function getSetting() {
+    public function getSetting($forceRefresh = false) {
+        $cacheFile = APPPATH . 'cache/exambro_setting_cache.json';
+        if (!$forceRefresh && is_file($cacheFile) && (time() - @filemtime($cacheFile)) < 30) {
+            $raw = @file_get_contents($cacheFile);
+            if ($raw !== false && $raw !== '') {
+                $cached = json_decode($raw);
+                if (is_object($cached) && isset($cached->id_setting)) {
+                    return $cached;
+                }
+            }
+        }
+
         $row = $this->db->where('id_setting', 1)->get('cbt_exambro_setting')->row();
         if (!$row) {
             $default = [
@@ -115,8 +133,10 @@ class Exambro_model extends CI_Model {
                 'updated_at' => date('Y-m-d H:i:s'),
             ];
             $this->db->insert('cbt_exambro_setting', $default);
-            return (object) $default;
+            $row = (object) $default;
         }
+
+        @file_put_contents($cacheFile, json_encode($row), LOCK_EX);
         return $row;
     }
 
@@ -124,10 +144,13 @@ class Exambro_model extends CI_Model {
         $data['updated_at'] = date('Y-m-d H:i:s');
         $exists = $this->db->where('id_setting', 1)->get('cbt_exambro_setting')->row();
         if ($exists) {
-            return $this->db->where('id_setting', 1)->update('cbt_exambro_setting', $data);
+            $ok = $this->db->where('id_setting', 1)->update('cbt_exambro_setting', $data);
+        } else {
+            $data['id_setting'] = 1;
+            $ok = $this->db->insert('cbt_exambro_setting', $data);
         }
-        $data['id_setting'] = 1;
-        return $this->db->insert('cbt_exambro_setting', $data);
+        @unlink(APPPATH . 'cache/exambro_setting_cache.json');
+        return $ok;
     }
 
     public function getOfflineCodes($setting = null) {

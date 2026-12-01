@@ -14,6 +14,11 @@ class Exam_popup_model extends CI_Model {
     }
 
     private function initTables() {
+        $flagFile = APPPATH . 'cache/.exam_popup_schema_v1.ok';
+        if (is_file($flagFile)) {
+            return;
+        }
+
         if (!$this->db->table_exists('cbt_exam_popup')) {
             $sql = "CREATE TABLE IF NOT EXISTS `cbt_exam_popup` (
                 `id_popup` int(11) NOT NULL AUTO_INCREMENT,
@@ -45,6 +50,30 @@ class Exam_popup_model extends CI_Model {
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
             $this->db->query($sqlRead);
         }
+
+        @file_put_contents($flagFile, date('Y-m-d H:i:s'));
+        $this->syncVersionFile();
+    }
+
+    public function syncVersionFile() {
+        $since = date('Y-m-d H:i:s', time() - 86400);
+        $row = $this->db->select('MAX(id_popup) AS max_id, COUNT(*) AS active_cnt', false)
+            ->from('cbt_exam_popup')
+            ->where('is_active', 1)
+            ->where('created_at >=', $since)
+            ->get()
+            ->row();
+
+        $ver = ($row && (int) ($row->active_cnt ?? 0) > 0 && (int) ($row->max_id ?? 0) > 0)
+            ? ((int) $row->max_id . ':' . time())
+            : '0';
+
+        $dir = FCPATH . 'uploads/temp/';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        @file_put_contents($dir . 'exam_popup_ver.txt', $ver, LOCK_EX);
+        return $ver;
     }
 
     public function createPopup($data) {
@@ -62,7 +91,11 @@ class Exam_popup_model extends CI_Model {
         ];
 
         $this->db->insert('cbt_exam_popup', $insert);
-        return (int) $this->db->insert_id();
+        $id = (int) $this->db->insert_id();
+        if ($id > 0) {
+            $this->syncVersionFile();
+        }
+        return $id;
     }
 
     public function getAllPopups($limit = 30, $created_by_id = null) {
@@ -90,6 +123,7 @@ class Exam_popup_model extends CI_Model {
         $newState = ((int) $row->is_active === 1) ? 0 : 1;
         $this->db->where('id_popup', (int) $id_popup)
             ->update('cbt_exam_popup', ['is_active' => $newState]);
+        $this->syncVersionFile();
         return $newState;
     }
 
@@ -99,7 +133,11 @@ class Exam_popup_model extends CI_Model {
         $this->db->where('id_popup', $id_popup)->delete('cbt_exam_popup_read');
         $this->db->where('id_popup', $id_popup)->delete('cbt_exam_popup');
         $this->db->trans_complete();
-        return $this->db->trans_status();
+        $ok = $this->db->trans_status();
+        if ($ok) {
+            $this->syncVersionFile();
+        }
+        return $ok;
     }
 
     public function getActiveSiswaList($id_tp, $id_smt) {

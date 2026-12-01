@@ -1329,6 +1329,11 @@ class Siswa extends CI_Controller
         ];
         $data['elapsed'] = $durasi;
 
+        if (!is_file(FCPATH . 'uploads/temp/exam_popup_ver.txt')) {
+            $this->load->model('Exam_popup_model', 'exam_popup');
+            $this->exam_popup->syncVersionFile();
+        }
+
         $this->load->view('members/siswa/templates/header', $data);
         $this->load->view('members/siswa/cbt/ujian');
         $this->load->view('members/siswa/templates/footer');
@@ -2774,24 +2779,30 @@ class Siswa extends CI_Controller
             return;
         }
 
-        $this->load->model('Dashboard_model', 'dashboard');
-        $this->load->model('Cbt_model', 'cbt');
-        $this->load->model('Exam_popup_model', 'exam_popup');
-
-        $tp = $this->dashboard->getTahunActive();
-        $smt = $this->dashboard->getSemesterActive();
         $user = $this->ion_auth->user()->row();
-        if (!$user || !$tp || !$smt) {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+        if (!$user) {
             $this->output_json(['status' => false, 'popups' => []]);
             return;
         }
 
-        $siswa = $this->cbt->getDataSiswa($user->username, $tp->id_tp, $smt->id_smt);
+        $siswa = $this->db->select('s.id_siswa, ks.id_kelas')
+            ->from('master_siswa s')
+            ->join('master_tp tp', 'tp.active = 1', 'left')
+            ->join('master_smt smt', 'smt.active = 1', 'left')
+            ->join('kelas_siswa ks', 'ks.id_siswa = s.id_siswa AND ks.id_tp = tp.id_tp AND ks.id_smt = smt.id_smt', 'left')
+            ->where('s.username', $user->username)
+            ->limit(1)
+            ->get()
+            ->row();
         if (!$siswa) {
             $this->output_json(['status' => false, 'popups' => []]);
             return;
         }
 
+        $this->load->model('Exam_popup_model', 'exam_popup');
         $popups = $this->exam_popup->getPendingForSiswa((int) $siswa->id_siswa, (int) ($siswa->id_kelas ?? 0));
         $this->output_json([
             'status' => true,
@@ -2808,6 +2819,9 @@ class Siswa extends CI_Controller
 
         $idPopup = (int) $this->input->post('id_popup');
         $user = $this->ion_auth->user()->row();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
         if ($idPopup <= 0 || !$user) {
             $this->output_json(['status' => false]);
             return;
