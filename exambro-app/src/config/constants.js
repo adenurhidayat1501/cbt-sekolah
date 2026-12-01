@@ -1,6 +1,6 @@
 export const APP_CONFIG = {
   APP_NAME: 'Saduci Exambro',
-  APP_VERSION: '1.1.0',
+  APP_VERSION: '1.2.0',
   DEFAULT_URL: 'https://asas.saduci.sch.id',
   ALLOWED_DOMAINS: ['asas.saduci.sch.id', 'saduci.sch.id'],
   MAX_TAB_VIOLATIONS: 3,

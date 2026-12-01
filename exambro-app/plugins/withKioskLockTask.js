@@ -8,6 +8,7 @@ const {
 
 const MODULE_KT = (pkg) => `package ${pkg}
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -15,15 +16,128 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
 import android.provider.Settings
+import android.view.ViewTreeObserver
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.modules.core.DeviceEventManagerModule
+import java.lang.ref.WeakReference
 
 class KioskLockModule(reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext) {
 
+  private var focusListenerAttachedActivity: WeakReference<Activity>? = null
+  private var focusListener: ViewTreeObserver.OnWindowFocusChangeListener? = null
+
   override fun getName(): String = "KioskLockModule"
+
+  private fun emitWindowFocus(activity: Activity, hasFocus: Boolean) {
+    try {
+      val inMultiWindow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity.isInMultiWindowMode
+      val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity.isInPictureInPictureMode
+      val map = Arguments.createMap().apply {
+        putBoolean("hasFocus", hasFocus)
+        putBoolean("inMultiWindow", inMultiWindow)
+        putBoolean("inPip", inPip)
+      }
+      reactApplicationContext
+        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit("KioskWindowFocusChanged", map)
+    } catch (_: Exception) {
+    }
+  }
+
+  @ReactMethod
+  fun enableOverlayShield(promise: Promise) {
+    val activity = reactApplicationContext.currentActivity
+    if (activity == null) {
+      promise.resolve(false)
+      return
+    }
+    activity.runOnUiThread {
+      try {
+        val win = activity.window
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          try {
+            win?.setHideOverlayWindows(true)
+          } catch (_: Exception) {
+          }
+        }
+        try {
+          win?.decorView?.rootView?.filterTouchesWhenObscured = true
+        } catch (_: Exception) {
+        }
+
+        val decorView = win?.decorView
+        if (decorView != null && focusListenerAttachedActivity?.get() !== activity) {
+          val vto = decorView.viewTreeObserver
+          if (vto != null && vto.isAlive) {
+            val listener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+              emitWindowFocus(activity, hasFocus)
+            }
+            vto.addOnWindowFocusChangeListener(listener)
+            focusListener = listener
+            focusListenerAttachedActivity = WeakReference(activity)
+          }
+        }
+
+        promise.resolve(true)
+      } catch (e: Exception) {
+        promise.resolve(false)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun checkFloatingWindowState(promise: Promise) {
+    val activity = reactApplicationContext.currentActivity
+    if (activity == null) {
+      val fallback = Arguments.createMap().apply {
+        putBoolean("hasWindowFocus", true)
+        putBoolean("inMultiWindow", false)
+        putBoolean("inPip", false)
+        putBoolean("hideOverlaySupported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        putBoolean("nativeOverlayShield", false)
+      }
+      promise.resolve(fallback)
+      return
+    }
+    activity.runOnUiThread {
+      try {
+        val inMultiWindow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity.isInMultiWindowMode
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity.isInPictureInPictureMode
+        val map = Arguments.createMap().apply {
+          putBoolean("hasWindowFocus", activity.hasWindowFocus())
+          putBoolean("inMultiWindow", inMultiWindow)
+          putBoolean("inPip", inPip)
+          putBoolean("hideOverlaySupported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+          putBoolean("nativeOverlayShield", true)
+        }
+        promise.resolve(map)
+      } catch (e: Exception) {
+        val fallback = Arguments.createMap().apply {
+          putBoolean("hasWindowFocus", true)
+          putBoolean("inMultiWindow", false)
+          putBoolean("inPip", false)
+          putBoolean("hideOverlaySupported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+          putBoolean("nativeOverlayShield", false)
+        }
+        promise.resolve(fallback)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun addListener(eventName: String) {
+    // Required for NativeEventEmitter compatibility
+  }
+
+  @ReactMethod
+  fun removeListeners(count: Int) {
+    // Required for NativeEventEmitter compatibility
+  }
 
   @ReactMethod
   fun startLockTask(promise: Promise) {
@@ -172,9 +286,21 @@ function withKioskLockTask(config) {
     return modConfig;
   });
 
-  // 3. Hardening AndroidManifest.xml (Play Protect + Blokir Split-Screen / Floating Window)
+  // 3. Hardening AndroidManifest.xml (Play Protect + Blokir Overlay, Split-Screen, PiP)
   config = withAndroidManifest(config, (modConfig) => {
-    const app = modConfig.modResults.manifest.application?.[0];
+    const manifest = modConfig.modResults.manifest;
+    if (!manifest['uses-permission']) {
+      manifest['uses-permission'] = [];
+    }
+    const hidePerm = 'android.permission.HIDE_OVERLAY_WINDOWS';
+    const hasHidePerm = manifest['uses-permission'].some(
+      (p) => p.$ && p.$['android:name'] === hidePerm
+    );
+    if (!hasHidePerm) {
+      manifest['uses-permission'].push({ $: { 'android:name': hidePerm } });
+    }
+
+    const app = manifest.application?.[0];
     if (app && app.$) {
       app.$['android:allowBackup'] = 'false';
       app.$['android:usesCleartextTraffic'] = 'false';
@@ -184,6 +310,7 @@ function withKioskLockTask(config) {
       for (const act of activities) {
         if (act.$ && (act.$['android:name'] === '.MainActivity' || act.$['android:name']?.endsWith('.MainActivity'))) {
           act.$['android:resizeableActivity'] = 'false';
+          act.$['android:supportsPictureInPicture'] = 'false';
         }
       }
     }

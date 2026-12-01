@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { AppState, BackHandler, Platform, Vibration } from 'react-native';
+import { AppState, BackHandler, Dimensions, Keyboard, Platform, Vibration } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as ScreenCapture from 'expo-screen-capture';
 import { NavigationBar } from 'expo-navigation-bar';
@@ -9,6 +9,9 @@ import {
   stopScreenPinning,
   checkScreenPinningStatus,
   playViolationAlarm,
+  enableNativeOverlayShield,
+  checkFloatingWindowState,
+  subscribeWindowFocusChange,
 } from '../services/kioskLockService';
 
 const KIOSK_TAG = 'saduci-exambro-kiosk';
@@ -27,15 +30,21 @@ export function useKioskMode({
   isLocked = true,
   isMonitoringEnabled = true,
   isSystemPromptActive = false,
+  isInternalModalOpen = false,
   alarmEnabled = true,
   onViolationDetected,
   onRequestExitModal,
 }) {
   const [isScreenPinned, setIsScreenPinned] = useState(false);
+  const [floatingBlockReason, setFloatingBlockReason] = useState(null);
 
   const appStateRef = useRef(AppState.currentState);
   const lastViolationAtRef = useRef(0);
   const suppressUntilRef = useRef(0);
+  const isSystemPromptRef = useRef(isSystemPromptActive);
+  const isInternalModalRef = useRef(isInternalModalOpen);
+  const isKeyboardVisibleRef = useRef(false);
+  const focusDebounceRef = useRef(null);
   const onViolationRef = useRef(onViolationDetected);
   const onRequestExitRef = useRef(onRequestExitModal);
 
@@ -47,8 +56,13 @@ export function useKioskMode({
     onRequestExitRef.current = onRequestExitModal;
   }, [onRequestExitModal]);
 
+  useEffect(() => {
+    isInternalModalRef.current = isInternalModalOpen;
+  }, [isInternalModalOpen]);
+
   // Saat dialog sistem (Izin Kamera / Konfirmasi Sematkan Layar) aktif, tunda deteksi pelanggaran
   useEffect(() => {
+    isSystemPromptRef.current = isSystemPromptActive;
     if (isSystemPromptActive) {
       suppressUntilRef.current = Date.now() + 15000;
     } else {
@@ -56,6 +70,20 @@ export function useKioskMode({
       suppressUntilRef.current = Date.now() + 2000;
     }
   }, [isSystemPromptActive]);
+
+  // Lacak keyboard aktif agar mengecilnya tinggi layar saat mengetik tidak dianggap split-screen
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => {
+      isKeyboardVisibleRef.current = true;
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      isKeyboardVisibleRef.current = false;
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const refreshPinStatus = useCallback(async () => {
     const pinned = await checkScreenPinningStatus();
@@ -79,11 +107,73 @@ export function useKioskMode({
     setIsScreenPinned(false);
   }, []);
 
-  // 1. Keep Awake, Screen Shield (FLAG_SECURE), & Android Immersive Navigation Bar
+  const evaluateFloatingState = useCallback(async (nativeState = null) => {
+    if (Platform.OS !== 'android') {
+      return null;
+    }
+
+    const win = Dimensions.get('window');
+    const scr = Dimensions.get('screen');
+    if (scr.width > 0 && scr.height > 0) {
+      const widthShrunk = win.width < scr.width * 0.88;
+      const heightShrunk = !isKeyboardVisibleRef.current && win.height < scr.height * 0.72;
+      if (widthShrunk || heightShrunk) {
+        return 'Mode Split-Screen atau Jendela Mengambang terdeteksi. Tutup aplikasi lain dan buka Saduci Exambro dalam layar penuh.';
+      }
+    }
+
+    const state = nativeState || (await checkFloatingWindowState());
+    if (state.inMultiWindow || state.inPip) {
+      return 'Mode Multi-Window / Picture-in-Picture tidak diizinkan saat ujian. Tutup jendela mengambang terlebih dahulu.';
+    }
+
+    const suppressed =
+      isSystemPromptRef.current ||
+      isInternalModalRef.current ||
+      Date.now() < suppressUntilRef.current;
+
+    if (state.nativeOverlayShield && state.hasWindowFocus === false && !suppressed) {
+      return 'Terdeteksi aplikasi mengambang / pop-up menutupi layar ujian. Tutup aplikasi mengambang untuk melanjutkan.';
+    }
+
+    return null;
+  }, []);
+
+  const recheckFloatingWindow = useCallback(async () => {
+    await enableNativeOverlayShield();
+    const reason = await evaluateFloatingState(null);
+    setFloatingBlockReason(reason);
+    return reason;
+  }, [evaluateFloatingState]);
+
+  const triggerFloatingViolation = useCallback(() => {
+    if (!isLocked || !isMonitoringEnabled) return;
+    if (isSystemPromptRef.current || Date.now() < suppressUntilRef.current) return;
+
+    const now = Date.now();
+    if (now - lastViolationAtRef.current > 2000) {
+      lastViolationAtRef.current = now;
+      try {
+        Vibration.vibrate([0, 250, 120, 250]);
+      } catch {
+        // Ignore vibration errors
+      }
+      if (alarmEnabled) {
+        playViolationAlarm();
+      }
+      onViolationRef.current?.('FLOATING_WINDOW_DETECTED');
+    }
+  }, [isLocked, isMonitoringEnabled, alarmEnabled]);
+
+  // 1. Keep Awake, Screen Shield (FLAG_SECURE), Overlay Shield & Android Immersive Navigation Bar
   useEffect(() => {
     let active = true;
 
     async function syncLockProtection() {
+      if (Platform.OS === 'android') {
+        await enableNativeOverlayShield();
+      }
+
       if (isLocked) {
         try {
           await activateKeepAwakeAsync(KIOSK_TAG);
@@ -98,6 +188,7 @@ export function useKioskMode({
         if (active) {
           applyAndroidNavBar(true);
           refreshPinStatus();
+          recheckFloatingWindow();
         }
       } else {
         try {
@@ -114,6 +205,7 @@ export function useKioskMode({
           applyAndroidNavBar(false);
           await stopScreenPinning();
           setIsScreenPinned(false);
+          recheckFloatingWindow();
         }
       }
     }
@@ -126,9 +218,70 @@ export function useKioskMode({
       deactivateKeepAwake(KIOSK_TAG).catch(() => {});
       applyAndroidNavBar(false);
     };
-  }, [isLocked, refreshPinStatus]);
+  }, [isLocked, refreshPinStatus, recheckFloatingWindow]);
 
-  // 2. Intercept Hardware Back Button Android
+  // 2. Pantau Perubahan Dimensi Layar (Split-Screen / Freeform) & Native Window Focus (Floating App / Bubble)
+  useEffect(() => {
+    recheckFloatingWindow();
+
+    const dimSub = Dimensions.addEventListener('change', async () => {
+      const reason = await evaluateFloatingState(null);
+      setFloatingBlockReason(reason);
+      if (reason) {
+        triggerFloatingViolation();
+      }
+    });
+
+    const unsubFocus = subscribeWindowFocusChange((payload) => {
+      if (focusDebounceRef.current) {
+        clearTimeout(focusDebounceRef.current);
+        focusDebounceRef.current = null;
+      }
+
+      if (payload?.inMultiWindow || payload?.inPip) {
+        setFloatingBlockReason(
+          'Mode Multi-Window / Picture-in-Picture tidak diizinkan saat ujian. Tutup jendela mengambang terlebih dahulu.'
+        );
+        triggerFloatingViolation();
+        return;
+      }
+
+      if (payload?.hasFocus) {
+        evaluateFloatingState({
+          nativeOverlayShield: true,
+          hasWindowFocus: true,
+          inMultiWindow: false,
+          inPip: false,
+        }).then((reason) => setFloatingBlockReason(reason));
+        return;
+      }
+
+      // Saat kehilangan fokus jendela (bisa karena aplikasi mengambang / popup), tunggu 650ms untuk memastikan bukan toast singkat
+      focusDebounceRef.current = setTimeout(async () => {
+        focusDebounceRef.current = null;
+        if (appStateRef.current !== 'active') return;
+        if (isSystemPromptRef.current || isInternalModalRef.current || Date.now() < suppressUntilRef.current) {
+          return;
+        }
+        const reason = await evaluateFloatingState(null);
+        if (reason) {
+          setFloatingBlockReason(reason);
+          triggerFloatingViolation();
+        }
+      }, 650);
+    });
+
+    return () => {
+      dimSub?.remove?.();
+      unsubFocus?.();
+      if (focusDebounceRef.current) {
+        clearTimeout(focusDebounceRef.current);
+        focusDebounceRef.current = null;
+      }
+    };
+  }, [evaluateFloatingState, recheckFloatingWindow, triggerFloatingViolation]);
+
+  // 3. Intercept Hardware Back Button Android
   useEffect(() => {
     const backSub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (isLocked) {
@@ -143,7 +296,7 @@ export function useKioskMode({
     };
   }, [isLocked]);
 
-  // 3. AppState Guardian (Deteksi Pindah Aplikasi / Home / Split Screen / Minimize)
+  // 4. AppState Guardian (Deteksi Pindah Aplikasi / Home / Split Screen / Minimize)
   useEffect(() => {
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       const prevState = appStateRef.current;
@@ -151,6 +304,7 @@ export function useKioskMode({
 
       if (nextState === 'active') {
         refreshPinStatus();
+        recheckFloatingWindow();
         if (isLocked) {
           applyAndroidNavBar(true);
         }
@@ -160,7 +314,7 @@ export function useKioskMode({
       if (!isLocked || !isMonitoringEnabled) return;
 
       // Abaikan jika sedang ada dialog izin kamera / dialog sematkan layar
-      if (isSystemPromptActive || Date.now() < suppressUntilRef.current) {
+      if (isSystemPromptRef.current || Date.now() < suppressUntilRef.current) {
         return;
       }
 
@@ -185,12 +339,14 @@ export function useKioskMode({
     return () => {
       appStateSub.remove();
     };
-  }, [isLocked, isMonitoringEnabled, isSystemPromptActive, alarmEnabled, refreshPinStatus]);
+  }, [isLocked, isMonitoringEnabled, alarmEnabled, refreshPinStatus, recheckFloatingWindow]);
 
   return {
     isScreenPinned,
     requestScreenPinning,
     releaseScreenPinning,
     refreshPinStatus,
+    floatingBlockReason,
+    recheckFloatingWindow,
   };
 }

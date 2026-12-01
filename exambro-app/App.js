@@ -40,6 +40,7 @@ import SettingsModal from './src/components/SettingsModal';
 const ICON_ARROW_UPDATE = require('./assets/figma/icon-arrow-update.svg');
 const ICON_WIFI_OFFLINE = require('./assets/figma/icon-wifi-offline.svg');
 const ICON_SHIELD_GREEN = require('./assets/figma/icon-shield-green.svg');
+const ICON_LOCK_DANGER = require('./assets/figma/icon-lock-danger.svg');
 
 const STORAGE_KEY_URL = '@saduci_exambro_server_url';
 const STORAGE_KEY_VIOLATIONS = '@saduci_exambro_violations';
@@ -361,10 +362,17 @@ export default function App() {
   );
 
   // 3. Kiosk Mode Engine
-  const { isScreenPinned, requestScreenPinning, releaseScreenPinning } = useKioskMode({
+  const {
+    isScreenPinned,
+    requestScreenPinning,
+    releaseScreenPinning,
+    floatingBlockReason,
+    recheckFloatingWindow,
+  } = useKioskMode({
     isLocked: isExamLocked,
     isMonitoringEnabled: isSetupComplete,
     isSystemPromptActive,
+    isInternalModalOpen: showExitModal || showSettingsModal || showViolationModal,
     alarmEnabled: serverPolicy.alarmEnabled,
     onViolationDetected: handleViolationDetected,
     onRequestExitModal: () => setShowExitModal(true),
@@ -532,6 +540,14 @@ export default function App() {
         ]
       );
       return;
+    }
+
+    if (Platform.OS === 'android') {
+      const floatErr = await recheckFloatingWindow();
+      if (floatErr) {
+        Alert.alert('Aplikasi Mengambang Terdeteksi', floatErr);
+        return;
+      }
     }
 
     setIsSetupComplete(true);
@@ -859,6 +875,46 @@ export default function App() {
         </View>
       )}
 
+      {/* Overlay Blokir Penuh jika terdeteksi Aplikasi Mengambang / Split-Screen / Freeform */}
+      {!updateRequired && Boolean(floatingBlockReason) && (
+        <View style={styles.floatingBlockOverlay}>
+          <View style={styles.floatingBlockCard}>
+            <View style={styles.floatingIconBox}>
+              <Image source={ICON_LOCK_DANGER} style={styles.floatingIcon} contentFit="contain" />
+            </View>
+            <View style={styles.floatingBadge}>
+              <Text style={styles.floatingBadgeText}>KEAMANAN EXAMBRO</Text>
+            </View>
+            <Text style={styles.floatingTitle}>{'Aplikasi Mengambang\nTerdeteksi!'}</Text>
+            <Text style={styles.floatingDesc}>{floatingBlockReason}</Text>
+
+            <View style={styles.floatingTipsBox}>
+              <Text style={styles.floatingTipsText}>
+                • Tutup semua aplikasi mengambang / bubble chat (WA, Telegram, Kalkulator, AI, dll.){'\n'}
+                • Matikan mode Split-Screen atau Jendela Mengambang di HP{'\n'}
+                • Pastikan Saduci Exambro tampil layar penuh
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={styles.floatingRetryBtn}
+              activeOpacity={0.85}
+              onPress={() => recheckFloatingWindow()}
+            >
+              <Text style={styles.floatingRetryBtnText}>Periksa Ulang &amp; Lanjutkan</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.floatingExitLink}
+              activeOpacity={0.75}
+              onPress={() => setShowExitModal(true)}
+            >
+              <Text style={styles.floatingExitLinkText}>Masukkan Kode Keluar Pengawas</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
       {/* Modal Dialog Verifikasi Kode Keluar Pengawas (07a / 07b) */}
       <ExitModal
         visible={showExitModal}
@@ -1177,5 +1233,99 @@ const styles = StyleSheet.create({
     color: COLORS.muted,
     fontSize: 11.5,
     textAlign: 'center',
+  },
+  floatingBlockOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 9998,
+    backgroundColor: 'rgba(127, 29, 29, 0.96)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 22,
+  },
+  floatingBlockCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: COLORS.surface,
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: COLORS.dangerBorder,
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+    alignItems: 'center',
+  },
+  floatingIconBox: {
+    width: 68,
+    height: 68,
+    borderRadius: 18,
+    backgroundColor: COLORS.dangerSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  floatingIcon: {
+    width: 36,
+    height: 36,
+  },
+  floatingBadge: {
+    backgroundColor: COLORS.dangerSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginBottom: 10,
+  },
+  floatingBadgeText: {
+    color: COLORS.danger,
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  floatingTitle: {
+    color: COLORS.danger,
+    fontSize: 22,
+    fontWeight: '800',
+    lineHeight: 28,
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  floatingDesc: {
+    color: COLORS.ink,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginBottom: 14,
+  },
+  floatingTipsBox: {
+    width: '100%',
+    backgroundColor: COLORS.dangerLight,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 18,
+  },
+  floatingTipsText: {
+    color: COLORS.ink,
+    fontSize: 11.5,
+    lineHeight: 18,
+  },
+  floatingRetryBtn: {
+    width: '100%',
+    height: 46,
+    backgroundColor: COLORS.danger,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  floatingRetryBtnText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  floatingExitLink: {
+    paddingVertical: 6,
+  },
+  floatingExitLinkText: {
+    color: COLORS.muted,
+    fontSize: 12.5,
+    fontWeight: '600',
   },
 });
