@@ -20,7 +20,7 @@
             <div class="col-lg-12 p-0">
                 <div class="alert alert-danger shadow align-content-center" role="alert">
                     <strong>Catatan!</strong> untuk import data dari file excel/word, silahkan download templatenya
-                    terlebih dahulu.
+                    terlebih dahulu. Rumus matematika dari <b>Insert &rarr; Equation</b> di Microsoft Word (<code>.docx</code>) kini otomatis dikonversi dan dipertahankan.
                 </div>
             </div>
 
@@ -78,6 +78,8 @@
         src="<?= base_url() ?>/assets/plugins/jquery-table2json/src/tabletojson-cell.js"></script>
 <script type="text/javascript" src="<?= base_url() ?>/assets/plugins/jquery-table2json/src/tabletojson-row.js"></script>
 <script type="text/javascript" src="<?= base_url() ?>/assets/plugins/jquery-table2json/src/tabletojson.js"></script>
+<script src="<?= base_url() ?>/assets/plugins/jszip/jszip.min.js"></script>
+<script src="<?= base_url() ?>/assets/app/js/docx-omml-mathml.js"></script>
 <script src="<?= base_url() ?>/assets/app/js/mammoth.browser.min.js"></script>
 <script>
     var bank_id = '<?= $bank->id_bank ?>';
@@ -131,10 +133,24 @@
                 icon: "error"
             });
         };
-        reader.onloadend = function (event) {
+        reader.onloadend = async function (event) {
             var arrayBuffer = reader.result;
-            mammoth.convertToHtml({arrayBuffer: arrayBuffer}, options).then(function (resultObject) {
-                $(showDiv).html(resultObject.value);
+            var prep = {arrayBuffer: arrayBuffer, mathMap: {}, count: 0};
+            if (window.DocxOmmlMathML && typeof window.DocxOmmlMathML.preprocessDocxArrayBuffer === 'function') {
+                try {
+                    prep = await window.DocxOmmlMathML.preprocessDocxArrayBuffer(arrayBuffer);
+                } catch (e) {
+                    console.warn('Preprocess Word Equation dilewati:', e);
+                    prep = {arrayBuffer: arrayBuffer, mathMap: {}, count: 0};
+                }
+            }
+
+            mammoth.convertToHtml({arrayBuffer: prep.arrayBuffer}, options).then(function (resultObject) {
+                var htmlVal = resultObject.value;
+                if (prep.count > 0 && window.DocxOmmlMathML) {
+                    htmlVal = window.DocxOmmlMathML.restoreMathHtml(htmlVal, prep.mathMap);
+                }
+                $(showDiv).html(htmlVal);
                 setTimeout(function () {
                     $('#file-preview').children().not("table").remove();
                     $('#file-preview').children('table').each(function () {
@@ -160,7 +176,7 @@
                                 var soal = $(this).find("td:eq(1)").text().trim();
                                 var jenis = $(this).find("td:eq(2)").text().trim();
                                 if (rows != null) {
-                                    const imgSoal = $(this).find("td:eq(1)").find('img').length;
+                                    const imgSoal = $(this).find("td:eq(1)").find('img, math').length;
                                     indexTr = 1;
                                     if (jenis === '1' || jenis === '2') {
                                         const noSoal = soal === '' && imgSoal === 0;
@@ -170,8 +186,8 @@
                                             $(this).remove();
                                         }
                                     } else if (jenis === '3') {
-                                        const imgBaris = $(this).find("td:eq(4)").find('img').length;
-                                        const imgkolom = $(this).find("td:eq(6)").find('img').length;
+                                        const imgBaris = $(this).find("td:eq(4)").find('img, math').length;
+                                        const imgkolom = $(this).find("td:eq(6)").find('img, math').length;
 
                                         var baris = $(this).find("td:eq(4)").text().trim();
                                         var kolom = $(this).find("td:eq(6)").text().trim();
@@ -188,7 +204,7 @@
                                 } else {
                                     indexTr += 1;
                                     if (jenis === '4' || jenis === '5') {
-                                        const imgSoal = $(this).find("td:eq(1)").find('img').length;
+                                        const imgSoal = $(this).find("td:eq(1)").find('img, math').length;
                                         var jawab = $(this).find("td:eq(3)").text().trim();
                                         const noSoal = soal === '' && imgSoal === 0;
                                         hide = jawab === '' && noSoal;
@@ -209,7 +225,7 @@
                             var j = $(this).find('td:eq(2)').text().trim();
                             if (/^[1-5]$/.test(j)) {
                                 var qCell = $(this).find('td:eq(1)');
-                                if (qCell.text().trim() !== '' || qCell.find('img').length > 0) {
+                                if (qCell.text().trim() !== '' || qCell.find('img, math').length > 0) {
                                     hasValidQuestion = true;
                                     return false;
                                 }
@@ -255,7 +271,7 @@
     }
 
     function cellHasImg(html) {
-        return $('<div>').html(html || '').find('img').length > 0;
+        return $('<div>').html(html || '').find('img, math').length > 0;
     }
 
     function dataUrlToBlob(dataUrl) {

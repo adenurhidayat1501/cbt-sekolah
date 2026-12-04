@@ -41,6 +41,8 @@ exambro-app/dist/
 exambro-app/.expo-verify-dist/
 exambro-app/*.apk
 exambro-app/*.aab
+/exambro-app.zip
+/*.zip
 
 # Local Database Dumps & Secrets
 *.sql.gz

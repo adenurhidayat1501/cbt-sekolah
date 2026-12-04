@@ -1997,8 +1997,8 @@ class Cbtbanksoal extends CI_Controller {
         if (empty($html)) {
             return "";
         }
-        // Fast-path: teks biasa tanpa tag gambar tidak perlu parsing DOMDocument berulang
-        if (stripos($html, '<img') === false) {
+        // Fast-path: hanya proses DOMDocument jika masih ada gambar base64 inline (aman untuk tag MathML <math>)
+        if (stripos($html, 'data:image') === false && stripos($html, 'src="data:') === false) {
             return $html;
         }
 
